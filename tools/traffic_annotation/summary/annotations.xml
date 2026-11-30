@@ -566,4 +566,5 @@ Refer to README.md for content description and update process.
  <item id="omnibox_search_engine_android_icon" added_in_milestone="160" content_hash_code="0143eaa1" os_list="android" file_path="chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/SearchEngineService.java" />
  <item id="omnibox_suggestion_android_images" added_in_milestone="160" content_hash_code="0056be34" os_list="android" file_path="chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/styles/OmniboxImageSupplier.java" />
  <item id="image_annotation_manta" added_in_milestone="160" content_hash_code="05d4225b" os_list="linux,windows,chromeos,android" file_path="services/image_annotation/annotator.cc" />
+ <item id="dashboard_weather_fetch" added_in_milestone="157" content_hash_code="029f627f" os_list="linux,windows" file_path="components/dashboard/weather/simple_url_loader_fetcher.cc" />
 </annotations>

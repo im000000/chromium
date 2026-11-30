@@ -1,0 +1,5 @@
+include_rules = [
+  "+chrome/browser/profiles",
+  "+content/public/browser",
+  "+components/dashboard"
+]

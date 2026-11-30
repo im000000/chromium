@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="utf-8"?>
+<grit-part>
+  <message name="IDS_DASHBOARD_TITLE"
+           desc="Title/brand shown at the top of the dashboard page">
+    Dashboard
+  </message>
+  <message name="IDS_DASHBOARD_STATUS_READY"
+           desc="Status text shown when the dashboard has loaded successfully">
+    Ready
+  </message>
+  <message name="IDS_DASHBOARD_STATUS_INITIALIZING"
+           desc="Status text shown while the dashboard is initializing">
+    Initializing...
+  </message>
+  <message name="IDS_DASHBOARD_SETTINGS_BUTTON_LABEL"
+           desc="Accessible label for the overflow (three-dots) button that opens the settings menu">
+    Settings
+  </message>
+  <message name="IDS_DASHBOARD_SETTINGS_MENU_HEADING"
+           desc="Heading of the settings menu that drops down from the overflow button">
+    Settings
+  </message>
+  <message name="IDS_DASHBOARD_DARK_MODE"
+           desc="Label for the dark mode toggle in the settings menu; also its switch accessible label">
+    Dark mode
+  </message>
+  <message name="IDS_DASHBOARD_DARK_MODE_DESC"
+           desc="Secondary description shown under the dark mode toggle">
+    Toggle a dark theme
+  </message>
+  <message name="IDS_DASHBOARD_NAV_THIS_DEVICE"
+           desc="Left-nav item (and page title) for the current device's information section">
+    This device
+  </message>
+  <message name="IDS_DASHBOARD_NAV_SIGNED_IN_DEVICES"
+           desc="Left-nav item for the signed-in devices section">
+    Signed-in devices
+  </message>
+  <message name="IDS_DASHBOARD_NAV_YOUR_DATA"
+           desc="Left-nav item for the user's data section">
+    Your data
+  </message>
+  <message name="IDS_DASHBOARD_NAV_SITE_PERMISSIONS"
+           desc="Left-nav item for the site permissions section">
+    Site permissions
+  </message>
+  <message name="IDS_DASHBOARD_NAV_WEATHER"
+           desc="Left-nav item for the weather section">
+    Weather
+  </message>
+  <message name="IDS_DASHBOARD_NAV_LANDMARK_LABEL"
+           desc="Accessible label for the left navigation landmark region">
+    Sections
+  </message>
+  <message name="IDS_DASHBOARD_CARD_SYSTEM_INFO"
+           desc="Heading of the System information card">
+    System
+  </message>
+  <message name="IDS_DASHBOARD_CARD_PLATFORM"
+           desc="Label for the operating-system row in the System card">
+    Operating system
+  </message>
+  <message name="IDS_DASHBOARD_CARD_ARCHITECTURE"
+           desc="Label for the CPU architecture row in the System card">
+    Architecture
+  </message>
+  <message name="IDS_DASHBOARD_CARD_VERSION"
+           desc="Label for the Chrome version row in the System card">
+    Chrome version
+  </message>
+  <message name="IDS_DASHBOARD_MORE_DEVICE_FACTS"
+           desc="Heading of the placeholder card for additional device facts">
+    More device facts
+  </message>
+  <message name="IDS_DASHBOARD_MORE_DEVICE_FACTS_NOTE"
+           desc="Explanatory note in the additional device facts placeholder card">
+    Cores, locale &amp; time zone as later tutorials expose them.
+  </message>
+  <message name="IDS_DASHBOARD_SOON_BADGE"
+           desc="Small badge on a placeholder card marking a feature that a later tutorial will add">
+    Later
+  </message>
+  <message name="IDS_DASHBOARD_SYSTEM_INFO_HIDDEN_NOTE"
+           desc="Note shown in place of the system cards when the user has hidden system info">
+    System info is hidden. Flip the toggle above to bring it back — it lives on the page header, so it never disappears with the cards.
+  </message>
+  <message name="IDS_DASHBOARD_LOADING_DEVICE_INFO"
+           desc="Screen-reader-only text announced while device info is loading">
+    Loading device info
+  </message>
+  <message name="IDS_DASHBOARD_SHOW_SYSTEM_INFO"
+           desc="Label for the system information toggle button">
+    Show system info
+  </message>
+  <message name="IDS_DASHBOARD_FIRST_VISIT"
+           desc="Message shown on the first visit to the dashboard">
+    First visit
+  </message>
+  <message name="IDS_DASHBOARD_LAST_VISITED_AT"
+           desc="Subtitle showing when the dashboard was last visited; $1 is the formatted date/time">
+    Last visited: <ph name="LAST_VISITED_DATE">$1<ex>Jan 1, 2026</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_COMING_SOON"
+           desc="Placeholder shown when a dashboard section's content isn't built yet.">
+    Coming soon
+  </message>
+  <message name="IDS_DASHBOARD_SECTION_NOT_FOUND"
+           desc="Message shown when the URL points to a dashboard section that doesn't exist.">
+    Section not found
+  </message>
+  <message name="IDS_DASHBOARD_OPEN_NAVIGATION"
+           desc="Accessible label for the hamburger button that opens the navigation drawer on narrow screens.">
+    Open navigation
+  </message>
+  <message name="IDS_DASHBOARD_SKIP_TO_CONTENT"
+           desc="Label for the keyboard skip link that jumps focus past the navigation to the main content.">
+    Skip to main content
+  </message>
+
+  <!-- Weather city panel (Sprint 6 T3). -->
+  <message name="IDS_DASHBOARD_WEATHER_CHOOSE_CITIES"
+           desc="Label and tooltip for the gear button on the Weather page that opens the panel for choosing cities.">
+    Choose cities
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PANEL_TITLE"
+           desc="Title of the side panel that lists weather providers and the cities each one offers.">
+    Available cities
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PANEL_HINT"
+           desc="Short instruction under the title of the city panel: the user ticks a box next to each city they want.">
+    Tick the cities you want
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PANEL_CLOSE"
+           desc="Label and tooltip for the button that closes the city panel.">
+    Close
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SEARCH_CITIES"
+           desc="Placeholder and label of the search box in the city panel. Typing filters the list by city name.">
+    Search cities
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SEARCH_CLEAR"
+           desc="Label and tooltip for the button that empties the search box in the city panel.">
+    Clear search
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SEARCH_NO_MATCH"
+           desc="Shown in the city panel when no city name contains the text the user typed in the search box.">
+    No city matches “<ph name="QUERY">$1<ex>Springfield</ex></ph>”
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SEARCH_MATCHES"
+           desc="Next to a weather provider's name while searching: how many of its cities match the search text.">
+    Matches: <ph name="COUNT">$1<ex>2</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PROVIDER_TICKED"
+           desc="Next to a weather provider's name: how many of its cities the user has ticked, out of all the cities it offers. Example: 2 of 6.">
+    <ph name="TICKED">$1<ex>2</ex></ph> of <ph name="TOTAL">$2<ex>6</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PICKED_COUNT"
+           desc="At the bottom of the city panel: how many cities the user has ticked in total, across all providers.">
+    Picked: <ph name="COUNT">$1<ex>3</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CLEAR_PICKS"
+           desc="Button at the bottom left of the city panel that unticks every city. Nothing else changes until the user presses Apply.">
+    Clear picks
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PANEL_APPLY"
+           desc="Main button at the bottom right of the city panel. It makes the ticked cities the ones shown on the Weather page, fetches their weather, and closes the panel.">
+    Apply
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_PANEL_CANCEL"
+           desc="Button at the bottom right of the city panel, beside Apply. It closes the panel and leaves the cities on the Weather page as they were.">
+    Cancel
+  </message>
+
+  <!-- Weather cards (Sprint 9). The words are from the sprint's signed look. -->
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_SUNNY"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: a clear sky by day.">
+    Sunny
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_CLEAR"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: a clear sky by night.">
+    Clear
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_PARTLY_CLOUDY"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: a sky that is partly covered by cloud, by day or by night.">
+    Partly cloudy
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_CLOUDY"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: a sky covered by cloud.">
+    Cloudy
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_FOG"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: fog.">
+    Fog
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_HAZE"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: haze.">
+    Haze
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_DRIZZLE"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: light rain in fine drops.">
+    Drizzle
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_RAIN"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: rain.">
+    Rain
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_SLEET"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: rain mixed with snow or ice.">
+    Sleet
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_SNOW"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: snow.">
+    Snow
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_THUNDERSTORM"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: a thunderstorm.">
+    Thunderstorm
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_CONDITION_UNKNOWN"
+           desc="Weather words on a weather card on the dashboard's Weather page, next to the weather icon: weather that the weather source reported in a way the browser does not recognize.">
+    Unknown
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_TEMPERATURE_CELSIUS"
+           desc="The temperature on a weather card, in whole degrees Celsius. When there is no temperature to show, the number is replaced by two dashes.">
+    <ph name="DEGREES">$1<ex>13</ex></ph>°C
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_UPDATING"
+           desc="Shown on a weather card, next to a spinner, while newer weather is being fetched and the wait has lasted more than a second.">
+    Updating…
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_BAND_NO_RESPONSE"
+           desc="Short message in the band at the foot of a weather card when the request for newer weather has had no answer for a long time. Must stay short: the card is narrow.">
+    No response
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_BAND_COULD_NOT_UPDATE"
+           desc="Short message in the band at the foot of a weather card when the last attempt to get the weather failed. Must stay short: the card is narrow.">
+    Couldn't update
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_BAND_NOT_AVAILABLE"
+           desc="Short message in the band at the foot of a weather card when the weather source cannot give weather for this city. Must stay short: the card is narrow.">
+    Not available
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_BAND_NO_LONGER_SUPPORTED"
+           desc="Short message in the band at the foot of a weather card whose city is no longer offered by the browser. Must stay short: the card is narrow.">
+    No longer supported
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SENTENCE_NO_RESPONSE"
+           desc="Tooltip of a weather card, also read by screen readers, when the request for newer weather has had no answer for a long time. Opening the settings panel and pressing its Apply button asks again.">
+    No response. Open settings and press Apply to try again.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SENTENCE_COULD_NOT_UPDATE"
+           desc="Tooltip of a weather card, also read by screen readers, when the last attempt to get the weather failed and the card still shows the weather it had before.">
+    Couldn't update. Showing earlier weather.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SENTENCE_COULD_NOT_GET"
+           desc="Tooltip of a weather card, also read by screen readers, when the last attempt to get the weather failed and the card has no earlier weather to show.">
+    Couldn't get the weather.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SENTENCE_NOT_AVAILABLE"
+           desc="Tooltip of a weather card, also read by screen readers, when the weather source cannot give weather for this city.">
+    Not available from this source.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SENTENCE_NO_LONGER_SUPPORTED"
+           desc="Tooltip of a weather card, also read by screen readers, when the card's city is no longer offered by the browser. The card is removed when the user leaves the Weather page.">
+    No longer supported. Remove it now, or it goes when you leave.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_REMOVE_CARD"
+           desc="Tooltip and accessible label of the x button on a weather card. It removes the card for this city from this weather source.">
+    Remove <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_EMPTY_TITLE"
+           desc="Heading shown on the Weather page when the user has not chosen any city yet.">
+    No cities yet
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_EMPTY_HINT"
+           desc="One line under the heading on the Weather page when the user has not chosen any city yet. It points at the gear button at the top right of the page. A small picture of that gear is drawn in the sentence at the placeholder.">
+    Choose cities with the settings icon <ph name="SETTINGS_ICON">$1<ex>(gear icon)</ex></ph> at the top right.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_LIMIT_REACHED"
+           desc="Note under a weather source's heading in the city panel when the user has ticked as many of its cities as the source allows. The boxes that are not ticked cannot be ticked until one is unticked.">
+    Limit reached: <ph name="LIMIT">$1<ex>10</ex></ph> cities. Untick one to pick another.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SOURCE_NOT_PICKABLE"
+           desc="Note under a weather source's heading in the city panel when none of its cities can be ticked for now.">
+    Cities from this source can't be picked yet.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_NO_CITIES_TO_SHOW"
+           desc="Shown in the city panel in place of the list when the browser has not supplied the list of weather sources and cities.">
+    No cities to show yet.
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SPOKEN_UPDATING"
+           desc="Never shown. Announced by screen readers when a weather card starts to show that newer weather is being fetched.">
+    <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph>: Updating
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SPOKEN_UPDATED"
+           desc="Never shown. Announced by screen readers when a weather card stops showing a problem or stops showing that it is updating.">
+    <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph>: updated
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SPOKEN_REMOVED"
+           desc="Never shown. Announced by screen readers when the user removes a weather card.">
+    <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph> removed
+  </message>
+  <message name="IDS_DASHBOARD_WEATHER_SPOKEN_PROBLEM"
+           desc="Never shown. Announced by screen readers when a weather card starts to show a problem. The third part is the card's own sentence about the problem, already translated.">
+    <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph>: <ph name="PROBLEM">$3<ex>Couldn't update. Showing earlier weather.</ex></ph>
+  </message>
+</grit-part>
