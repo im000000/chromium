@@ -21,7 +21,7 @@ import {loadTimeData} from '//resources/js/load_time_data.js';
 import {BrowserProxy} from 'chrome://dashboard/browser_proxy.js';
 import {WeatherCondition, WeatherErrorCode} from 'chrome://dashboard/dashboard.mojom-webui.js';
 import type {City, LocationResult, ProviderInfo, WeatherReading, WeatherResultGroup} from 'chrome://dashboard/dashboard.mojom-webui.js';
-import {cardsFromSavedState, NO_RESPONSE_AFTER_MS, STALE_AFTER_MS, toSavedState, UPDATING_MARK_AFTER_MS} from 'chrome://dashboard/weather_card_model.js';
+import {cardsFromSavedState, MAX_RETRIES, REFRESH_CHECK_INTERVAL_MS, RETRY_WINDOW_MS, SHOW_NO_RESPONSE_AFTER_WAITING_MS, SHOW_UPDATING_AFTER_WAITING_MS, toSavedState, WEATHER_REFRESH_INTERVAL_MS} from 'chrome://dashboard/weather_card_model.js';
 import type {Card, CardProvider} from 'chrome://dashboard/weather_card_model.js';
 import {readWeatherState, WEATHER_STATE_KEY, writeWeatherState} from 'chrome://dashboard/weather_card_storage.js';
 import type {WeatherCityCardElement} from 'chrome://dashboard/weather_city_card.js';
@@ -106,12 +106,12 @@ function group(
 }
 
 // Weather that is old enough to be asked for again, and weather that is not.
-function staleWeather(weather: WeatherReading): Partial<Card> {
-  return {weather, weatherAt: Date.now() - 2 * STALE_AFTER_MS};
+function oldWeather(weather: WeatherReading): Partial<Card> {
+  return {weather, weatherAt: Date.now() - 2 * WEATHER_REFRESH_INTERVAL_MS};
 }
 
 function freshWeather(weather: WeatherReading): Partial<Card> {
-  return {weather, weatherAt: Date.now() - STALE_AFTER_MS / 2};
+  return {weather, weatherAt: Date.now() - WEATHER_REFRESH_INTERVAL_MS / 2};
 }
 
 // Puts cards in local storage, as an earlier visit would have left them.
@@ -130,6 +130,10 @@ type Updatable = HTMLElement&{updateComplete: Promise<unknown>};
 suite('WeatherSectionTest', function() {
   let testProxy: TestBrowserProxy;
   let mounted: HTMLElement[] = [];
+  // Set by a test that moves time: see useMovableTime().
+  let fakeTimers: MockTimer|null = null;
+  let fakeNow = 0;
+  const realNow = Date.now;
 
   suiteSetup(function() {
     // Made-up strings, each one different, so a test can tell which string a
@@ -197,6 +201,14 @@ suite('WeatherSectionTest', function() {
 
   teardown(function() {
     mounted.forEach(element => element.remove());
+    // After a test that moved time: the real timers, the real clock and the
+    // tab's own state come back.
+    if (fakeTimers) {
+      fakeTimers.uninstall();
+      fakeTimers = null;
+      Date.now = realNow;
+      delete (document as {visibilityState?: string}).visibilityState;
+    }
     BrowserProxy.setInstance(null);
     window.localStorage.clear();
   });
@@ -276,7 +288,7 @@ suite('WeatherSectionTest', function() {
       shown: Card, now: number): Promise<WeatherCityCardElement> {
     const tile = document.createElement('weather-city-card');
     tile.card = shown;
-    tile.now = now;
+    tile.clockReading = now;
     document.body.appendChild(tile);
     mounted.push(tile);
     await tile.updateComplete;
@@ -425,7 +437,7 @@ suite('WeatherSectionTest', function() {
     save(
         card(
             OPEN_METEO, BOSTON,
-            staleWeather(reading(12.5, WeatherCondition.kRain))),
+            oldWeather(reading(12.5, WeatherCondition.kRain))),
         card(
             OPEN_METEO, SEATTLE,
             freshWeather(reading(9.0, WeatherCondition.kDrizzle))));
@@ -524,7 +536,7 @@ suite('WeatherSectionTest', function() {
   });
 
   test('AnAnswerAfterLeavingIsDropped', async function() {
-    const old = staleWeather(reading(12.5, WeatherCondition.kRain));
+    const old = oldWeather(reading(12.5, WeatherCondition.kRain));
     save(card(OPEN_METEO, BOSTON, old));
     const section = await mount();
     assertDeepEquals(['open-meteo: boston'], requests());
@@ -619,8 +631,7 @@ suite('WeatherSectionTest', function() {
 
   test('ASavedCardShowsItsLastWeatherAtOnce', async function() {
     save(card(
-        OPEN_METEO, BOSTON,
-        staleWeather(reading(12.5, WeatherCondition.kRain))));
+        OPEN_METEO, BOSTON, oldWeather(reading(12.5, WeatherCondition.kRain))));
     const section = await mount();
 
     // The request is out and there is no answer yet.
@@ -635,7 +646,7 @@ suite('WeatherSectionTest', function() {
     save(
         card(
             OPEN_METEO, BOSTON,
-            staleWeather(reading(12.5, WeatherCondition.kRain))),
+            oldWeather(reading(12.5, WeatherCondition.kRain))),
         card(
             OPEN_METEO, SEATTLE,
             freshWeather(reading(9.0, WeatherCondition.kDrizzle))));
@@ -649,12 +660,12 @@ suite('WeatherSectionTest', function() {
                                .filter(showsUpdating)
                                .map(tile => tile.card!.city.id);
 
-      clock.tick(UPDATING_MARK_AFTER_MS / 2);
+      clock.tick(SHOW_UPDATING_AFTER_WAITING_MS / 2);
       await drawn(section);
       assertDeepEquals([], marked());
 
       // On to twice the wait: only the tile that was asked shows the mark.
-      clock.tick(1.5 * UPDATING_MARK_AFTER_MS);
+      clock.tick(1.5 * SHOW_UPDATING_AFTER_WAITING_MS);
       await drawn(section);
       assertDeepEquals(['boston'], marked());
 
@@ -725,7 +736,7 @@ suite('WeatherSectionTest', function() {
   });
 
   test('EveryCardStateCanBeToldApartWithoutColour', async function() {
-    const now = T + 2 * NO_RESPONSE_AFTER_MS;
+    const now = T + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS;
     const weather = {
       weather: reading(12.5, WeatherCondition.kRain),
       weatherAt: T,
@@ -735,13 +746,13 @@ suite('WeatherSectionTest', function() {
       ['weather', card(OPEN_METEO, BOSTON, weather), now],
       [
         'updating',
-        card(OPEN_METEO, BOSTON, {...weather, askedAt: now}),
-        now + 2 * UPDATING_MARK_AFTER_MS,
+        card(OPEN_METEO, BOSTON, {...weather, waitingSince: now}),
+        now + 2 * SHOW_UPDATING_AFTER_WAITING_MS,
       ],
       [
         'no response',
-        card(OPEN_METEO, BOSTON, {...weather, askedAt: now}),
-        now + 2 * NO_RESPONSE_AFTER_MS,
+        card(OPEN_METEO, BOSTON, {...weather, waitingSince: now}),
+        now + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS,
       ],
       [
         'error with old weather',
@@ -865,7 +876,7 @@ suite('WeatherSectionTest', function() {
   test('ADriftedCardShowsItsMarkOnceAndIsNotInThePicker', async function() {
     save(card(OPEN_METEO, BOSTON), card(OPEN_METEO, TULSA, {
            weather: reading(20.0, WeatherCondition.kClear),
-           weatherAt: Date.now() - STALE_AFTER_MS / 2,
+           weatherAt: Date.now() - WEATHER_REFRESH_INTERVAL_MS / 2,
          }));
     const section = await mount();
 
@@ -985,7 +996,7 @@ suite('WeatherSectionTest', function() {
   });
 
   test('EveryStateStillShowsTheSourceName', async function() {
-    const now = T + 2 * NO_RESPONSE_AFTER_MS;
+    const now = T + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS;
     const weather = {
       weather: reading(12.5, WeatherCondition.kRain),
       weatherAt: T,
@@ -996,13 +1007,13 @@ suite('WeatherSectionTest', function() {
       ['weather', card(NWS, CHICAGO, weather), now],
       [
         'updating',
-        card(NWS, CHICAGO, {...weather, askedAt: now}),
-        now + 2 * UPDATING_MARK_AFTER_MS,
+        card(NWS, CHICAGO, {...weather, waitingSince: now}),
+        now + 2 * SHOW_UPDATING_AFTER_WAITING_MS,
       ],
       [
         'no response',
-        card(NWS, CHICAGO, {...weather, askedAt: now}),
-        now + 2 * NO_RESPONSE_AFTER_MS,
+        card(NWS, CHICAGO, {...weather, waitingSince: now}),
+        now + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS,
       ],
       [
         'error with old weather',
@@ -1053,7 +1064,7 @@ suite('WeatherSectionTest', function() {
   });
 
   test('TemperatureIsWholeDegreesAndNeverMinusZero', async function() {
-    const weatherAt = Date.now() - STALE_AFTER_MS / 2;
+    const weatherAt = Date.now() - WEATHER_REFRESH_INTERVAL_MS / 2;
     const withTemperature = (city: City, temperatureCelsius: number) =>
         card(OPEN_METEO, city, {
           weather: reading(temperatureCelsius, WeatherCondition.kCloudy),
@@ -1074,7 +1085,7 @@ suite('WeatherSectionTest', function() {
   });
 
   test('ATileKeepsItsSizeInEveryStateAndWithALongName', async function() {
-    const now = T + 2 * NO_RESPONSE_AFTER_MS;
+    const now = T + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS;
     const weather = {
       weather: reading(12.5, WeatherCondition.kRain),
       weatherAt: T,
@@ -1094,13 +1105,13 @@ suite('WeatherSectionTest', function() {
     const others: Array<[string, Card, number]> = [
       [
         'updating',
-        card(OPEN_METEO, BOSTON, {...weather, askedAt: now}),
-        now + 2 * UPDATING_MARK_AFTER_MS,
+        card(OPEN_METEO, BOSTON, {...weather, waitingSince: now}),
+        now + 2 * SHOW_UPDATING_AFTER_WAITING_MS,
       ],
       [
         'no response',
-        card(OPEN_METEO, BOSTON, {...weather, askedAt: now}),
-        now + 2 * NO_RESPONSE_AFTER_MS,
+        card(OPEN_METEO, BOSTON, {...weather, waitingSince: now}),
+        now + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS,
       ],
       [
         'error',
@@ -1340,4 +1351,276 @@ suite('WeatherSectionTest', function() {
     assertTrue(panel.querySelector<HTMLButtonElement>('#apply')!.disabled);
     assertFalse(panel.querySelector<HTMLButtonElement>('#cancel')!.disabled);
   });
+
+  // Refreshing by itself, and retries
+  //
+  // These tests move time. The tree's fake timer moves the page's timers and
+  // not its clock, and the section reads the clock. So a test replaces both
+  // and moves them together, one check at a time: each check then reads its
+  // own time. teardown() puts everything back.
+  //
+  // Under the fake timer a test waits with drawn(), never with settle().
+
+  // Replaces the page's clock and its timers with ones the test moves, and
+  // makes the tab report that it is visible. Call it before anything is saved
+  // or shown.
+  function useMovableTime() {
+    fakeNow = realNow();
+    Date.now = () => fakeNow;
+    fakeTimers = new MockTimer();
+    fakeTimers.install();
+    Object.defineProperty(
+        document, 'visibilityState', {value: 'visible', configurable: true});
+  }
+
+  // Moves the clock and the timers on together, one check at a time.
+  function advanceTime(ms: number) {
+    let left = ms;
+    while (left > 0) {
+      const step = Math.min(left, REFRESH_CHECK_INTERVAL_MS);
+      fakeNow += step;
+      fakeTimers!.tick(step);
+      left -= step;
+    }
+  }
+
+  // The tab reports that it was hidden, or that it is shown again.
+  function tabBecomes(state: 'hidden'|'visible') {
+    Object.defineProperty(
+        document, 'visibilityState', {value: state, configurable: true});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  function requestCount(): number {
+    return testProxy.requestWeatherCalls.length;
+  }
+
+  test('OnlyTheDueTileIsAskedWithoutAnyAction', async function() {
+    useMovableTime();
+    save(
+        card(
+            OPEN_METEO, BOSTON,
+            freshWeather(reading(12.5, WeatherCondition.kRain))),
+        card(
+            OPEN_METEO, CHICAGO,
+            oldWeather(reading(9.0, WeatherCondition.kDrizzle))));
+    const section = show();
+    await drawn(section);
+    // Showing the section asks for the old one only.
+    assertDeepEquals(['open-meteo: chicago'], requests());
+    await push(
+        section,
+        group(
+            'open-meteo',
+            weatherFor('chicago', reading(4.0, WeatherCondition.kCloudy))));
+
+    // Nobody touches the page. Time goes by, one check at a time, until the
+    // page asks again by itself.
+    for (let waited = 0;
+         requestCount() < 2 && waited < WEATHER_REFRESH_INTERVAL_MS;
+         waited += REFRESH_CHECK_INTERVAL_MS) {
+      advanceTime(REFRESH_CHECK_INTERVAL_MS);
+    }
+    assertDeepEquals(['open-meteo: chicago', 'open-meteo: boston'], requests());
+
+    // Boston is answered, and more time goes by: nothing else is asked.
+    await push(
+        section,
+        group(
+            'open-meteo',
+            weatherFor('boston', reading(13.0, WeatherCondition.kCloudy))));
+    advanceTime(WEATHER_REFRESH_INTERVAL_MS / 4);
+    assertDeepEquals(['open-meteo: chicago', 'open-meteo: boston'], requests());
+  });
+
+  test('NothingIsAskedWhileTheTabIsHidden', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON,
+        freshWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    assertEquals(0, requestCount());
+
+    tabBecomes('hidden');
+    // Long enough for Boston's weather to grow old.
+    advanceTime(2 * WEATHER_REFRESH_INTERVAL_MS);
+
+    assertEquals(0, requestCount());
+  });
+
+  test('ShowingTheTabAgainAsksAtOnceForOldWeather', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON,
+        freshWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    tabBecomes('hidden');
+    advanceTime(2 * WEATHER_REFRESH_INTERVAL_MS);
+    assertEquals(0, requestCount());
+
+    // The tab is shown again, and no time passes.
+    tabBecomes('visible');
+
+    assertDeepEquals(['open-meteo: boston'], requests());
+  });
+
+  test('ShowingTheTabAgainWithFreshWeatherAsksNothing', async function() {
+    useMovableTime();
+    save(card(OPEN_METEO, BOSTON, {
+      weather: reading(12.5, WeatherCondition.kRain),
+      weatherAt: Date.now() - WEATHER_REFRESH_INTERVAL_MS / 4,
+    }));
+    const section = show();
+    await drawn(section);
+
+    // Hidden for a while, but not long enough for the weather to grow old.
+    tabBecomes('hidden');
+    advanceTime(WEATHER_REFRESH_INTERVAL_MS / 4);
+    tabBecomes('visible');
+
+    assertEquals(0, requestCount());
+  });
+
+  test('LeavingWeatherStopsTheChecks', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON,
+        freshWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    assertEquals(0, requestCount());
+
+    // The user goes to another section. Nothing may be thrown afterwards.
+    section.remove();
+    advanceTime(2 * WEATHER_REFRESH_INTERVAL_MS);
+
+    assertEquals(0, requestCount());
+  });
+
+  test('AnAnswerThatArrivesWhileHiddenIsApplied', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON, oldWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    assertDeepEquals(['open-meteo: boston'], requests());
+
+    tabBecomes('hidden');
+    await push(
+        section,
+        group(
+            'open-meteo',
+            weatherFor('boston', reading(7.0, WeatherCondition.kCloudy))));
+
+    assertEquals(
+        '7°C', textOf(tileOf(section, OPEN_METEO, BOSTON), '#temperature'));
+  });
+
+  test('WithNoReplyThePageRetriesThreeTimesThenStops', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON, oldWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    assertDeepEquals(['open-meteo: boston'], requests());
+
+    // No answer ever comes. On to well past the retry window.
+    advanceTime(2 * RETRY_WINDOW_MS);
+    await drawn(section);
+
+    assertEquals(1 + MAX_RETRIES, requestCount());
+    for (const request of requests()) {
+      assertEquals('open-meteo: boston', request);
+    }
+    // The tile still shows its earlier weather.
+    assertEquals(
+        '13°C', textOf(tileOf(section, OPEN_METEO, BOSTON), '#temperature'));
+  });
+
+  test(
+      'NoCheckAsksWhileSettingsIsOpenAndTheNextCheckAfterCancelDoes',
+      async function() {
+        useMovableTime();
+        save(card(
+            OPEN_METEO, BOSTON,
+            freshWeather(reading(12.5, WeatherCondition.kRain))));
+        const section = show();
+        await drawn(section);
+        assertEquals(0, requestCount());
+
+        section.shadowRoot!.querySelector<HTMLElement>(
+                               '#chooseCities')!.click();
+        await drawn(section);
+        assertTrue(panelIsOpen(section));
+        // Boston's weather grows old behind the open panel. Nothing is asked.
+        advanceTime(2 * WEATHER_REFRESH_INTERVAL_MS);
+        assertEquals(0, requestCount());
+
+        const panel = section.shadowRoot!.querySelector(
+                                             'weather-city-panel')!.shadowRoot!;
+        panel.querySelector<HTMLElement>('#cancel')!.click();
+        await drawn(section);
+        assertFalse(panelIsOpen(section));
+        // Cancel itself asks for nothing.
+        assertEquals(0, requestCount());
+
+        // One check later Boston is asked. Only one: a second check with no
+        // reply would send a retry as well.
+        advanceTime(REFRESH_CHECK_INTERVAL_MS);
+        assertDeepEquals(['open-meteo: boston'], requests());
+      });
+
+  test('NoRetryIsSentWhileTheTabIsHidden', async function() {
+    useMovableTime();
+    save(card(
+        OPEN_METEO, BOSTON, oldWeather(reading(12.5, WeatherCondition.kRain))));
+    const section = show();
+    await drawn(section);
+    assertDeepEquals(['open-meteo: boston'], requests());
+
+    // No answer comes, and the tab is hidden.
+    tabBecomes('hidden');
+    advanceTime(2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS);
+
+    assertDeepEquals(['open-meteo: boston'], requests());
+  });
+
+  test(
+      'NothingIsAskedWhenTheTabIsShownAgainWithSettingsOpen', async function() {
+        useMovableTime();
+        save(card(
+            OPEN_METEO, BOSTON,
+            freshWeather(reading(12.5, WeatherCondition.kRain))));
+        const section = show();
+        await drawn(section);
+        section.shadowRoot!.querySelector<HTMLElement>(
+                               '#chooseCities')!.click();
+        await drawn(section);
+        assertTrue(panelIsOpen(section));
+
+        // With the panel open the tab is hidden, long enough for Boston's
+        // weather to grow old, and shown again.
+        tabBecomes('hidden');
+        advanceTime(2 * WEATHER_REFRESH_INTERVAL_MS);
+        tabBecomes('visible');
+        await drawn(section);
+
+        // The panel is still open: nothing is asked, now or on the checks that
+        // follow.
+        assertTrue(panelIsOpen(section));
+        assertEquals(0, requestCount());
+        advanceTime(2 * REFRESH_CHECK_INTERVAL_MS);
+        assertEquals(0, requestCount());
+
+        // Once the panel is closed, the next check carries on as usual.
+        const panel = section.shadowRoot!.querySelector(
+                                             'weather-city-panel')!.shadowRoot!;
+        panel.querySelector<HTMLElement>('#cancel')!.click();
+        await drawn(section);
+        assertEquals(0, requestCount());
+        advanceTime(REFRESH_CHECK_INTERVAL_MS);
+        assertDeepEquals(['open-meteo: boston'], requests());
+      });
 });

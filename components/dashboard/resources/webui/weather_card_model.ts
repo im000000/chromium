@@ -12,16 +12,26 @@
 // Two shapes:
 //  - CardRecord: what is saved for one card.
 //  - Card: that record, plus what lives only while the page is open (whether
-//    the city is still in the browser's list, a request that is out, the last
-//    error).
+//    the city is still in the browser's list, a request that is out, when the
+//    card was last asked, the retries it has used, the last error).
 
 import {WeatherCondition} from './dashboard.mojom-webui.js';
 import type {City, LocationOutcome, ProviderInfo, WeatherError, WeatherLocation, WeatherReading, WeatherResultGroup} from './dashboard.mojom-webui.js';
 
 export const SAVED_STATE_VERSION = 1;
-export const STALE_AFTER_MS = 15 * 60 * 1000;   // older weather is asked again
-export const UPDATING_MARK_AFTER_MS = 1000;     // waiting longer shows the mark
-export const NO_RESPONSE_AFTER_MS = 60 * 1000;  // waiting longer shows the note
+// Weather this old is asked for again.
+export const WEATHER_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+// A tile that has waited this long for its answer shows "Updating…".
+export const SHOW_UPDATING_AFTER_WAITING_MS = 1000;
+// A tile that has waited this long for its answer shows "No response".
+export const SHOW_NO_RESPONSE_AFTER_WAITING_MS = 60 * 1000;
+// How often the page looks for tiles that are due.
+export const REFRESH_CHECK_INTERVAL_MS = 60 * 1000;
+// A tile is sent again at most this many times while the section lives.
+export const MAX_RETRIES = 3;
+// A retry is made only this soon after the ask it repeats: the first third of
+// the refresh interval.
+export const RETRY_WINDOW_MS = WEATHER_REFRESH_INTERVAL_MS / 3;
 
 export interface CardProvider {
   id: string;
@@ -44,8 +54,13 @@ export interface SavedWeatherState {
 
 // One card while the page is open: the record plus what is never saved.
 export interface Card extends CardRecord {
-  supported: boolean;    // false = the city has left the browser's list
-  askedAt?: number;      // set while an answer is awaited
+  supported: boolean;     // false = the city has left the browser's list
+  waitingSince?: number;  // set while an answer is awaited
+  // The page's time of this card's last ordinary ask. A retry does not move
+  // it. Kept after the answer arrives.
+  lastAskedAt?: number;
+  // Retries used since the section appeared. Left out when none.
+  retriesUsed?: number;
   error?: WeatherError;  // set when the last answer was an error
 }
 
@@ -56,12 +71,12 @@ export interface WeatherRequest {
 
 // One card = one city from one provider. Chicago from two providers is two
 // cards, with two keys.
-export function cityKey(providerId: string, cityId: string): string {
+export function providerAndCityKey(providerId: string, cityId: string): string {
   return `${providerId}|${cityId}`;
 }
 
 function keyOf(card: CardRecord): string {
-  return cityKey(card.provider.id, card.city.id);
+  return providerAndCityKey(card.provider.id, card.city.id);
 }
 
 function toCardProvider(provider: CardProvider): CardProvider {
@@ -207,7 +222,7 @@ export function toSavedState(cards: Card[]): SavedWeatherState {
 //  2. a provider with more supported cards than its limit loses all of them;
 //  3. every supported card takes the browser's current provider and city
 //     entries, so a renamed city shows its new name.
-export function checkAgainstList(
+export function checkAgainstBrowserList(
     cards: Card[], providers: ProviderInfo[]): Card[] {
   const checked = cards.map((card): Card => {
     const provider = providers.find(p => p.id === card.provider.id);
@@ -242,7 +257,7 @@ export function checkAgainstList(
 // nothing.
 export function addCard(
     cards: Card[], provider: ProviderInfo, city: City): Card[] {
-  const key = cityKey(provider.id, city.id);
+  const key = providerAndCityKey(provider.id, city.id);
   if (cards.some(card => keyOf(card) === key)) {
     return [...cards];
   }
@@ -255,28 +270,61 @@ export function addCard(
 // Removes a card, supported or not.
 export function removeCard(
     cards: Card[], providerId: string, cityId: string): Card[] {
-  const key = cityKey(providerId, cityId);
+  const key = providerAndCityKey(providerId, cityId);
   return cards.filter(card => keyOf(card) !== key);
 }
 
 // ---- What to ask -----------------------------------------------------------
 
-function isStale(card: Card, now: number): boolean {
+function needsFreshWeather(card: Card, now: number): boolean {
   if (card.weather === undefined || card.weatherAt === undefined) {
     return true;
   }
   // A stamp later than the clock means the clock was changed: ask again.
-  return card.weatherAt > now || now - card.weatherAt >= STALE_AFTER_MS;
+  return card.weatherAt > now ||
+      now - card.weatherAt >= WEATHER_REFRESH_INTERVAL_MS;
 }
 
 // The cards to ask for when the section is shown: supported, and with no good
-// weather newer than STALE_AFTER_MS.
-export function staleCards(cards: Card[], now: number): Card[] {
-  return cards.filter(card => card.supported && isStale(card, now));
+// weather newer than WEATHER_REFRESH_INTERVAL_MS.
+export function cardsNeedingFreshWeather(cards: Card[], now: number): Card[] {
+  return cards.filter(card => card.supported && needsFreshWeather(card, now));
 }
 
-// The cards to ask for when settings closes: every supported card.
-export function allNormalCards(cards: Card[]): Card[] {
+// An ordinary refresh: the card's weather is missing or old, and its last
+// ordinary ask was not within the last refresh interval. Nothing else stops
+// it: a card is refreshed for as long as the page checks.
+function isDueForOrdinaryRefresh(card: Card, now: number): boolean {
+  if (!needsFreshWeather(card, now)) {
+    return false;
+  }
+  const lastAsked = card.lastAskedAt;
+  // A time later than the clock means the clock was changed: long ago.
+  return lastAsked === undefined || lastAsked > now ||
+      now - lastAsked >= WEATHER_REFRESH_INTERVAL_MS;
+}
+
+// A retry: the card's request got no reply at all (it shows "No response"),
+// its last ordinary ask is less than RETRY_WINDOW_MS ago, and it has retries
+// left. The age of its weather does not matter. An error is a reply: a card
+// that got one is never retried.
+function isDueForRetry(card: Card, now: number): boolean {
+  const lastAsked = card.lastAskedAt;
+  return showsNoResponse(card, now) && lastAsked !== undefined &&
+      lastAsked <= now && now - lastAsked < RETRY_WINDOW_MS &&
+      (card.retriesUsed ?? 0) < MAX_RETRIES;
+}
+
+// The cards a check asks for: supported, and due for an ordinary refresh or
+// for a retry.
+export function cardsDueForRefresh(cards: Card[], now: number): Card[] {
+  return cards.filter(
+      card => card.supported &&
+          (isDueForOrdinaryRefresh(card, now) || isDueForRetry(card, now)));
+}
+
+// The cards to ask for on Apply: every supported card.
+export function allSupportedCards(cards: Card[]): Card[] {
   return cards.filter(card => card.supported);
 }
 
@@ -308,12 +356,28 @@ export function buildRequests(
   return requests;
 }
 
-// Notes on each asked card when it was asked. Nothing else on the card
-// changes: a card keeps showing its weather while it waits.
-export function markAsked(cards: Card[], asked: Card[], now: number): Card[] {
+// Notes on each asked card when it was asked. A card keeps showing its weather
+// while it waits.
+//  - A card that is due for a retry at `now` uses one of its retries and keeps
+//    its "last asked" time: a retry does not move the next refresh. Whoever
+//    asks, sending an unanswered request again is a retry.
+//  - Any other card takes `now` as its "last asked" time.
+export function recordAskedTime(
+    cards: Card[], asked: Card[], now: number): Card[] {
   const askedKeys = new Set(asked.map(keyOf));
-  return cards.map(
-      card => askedKeys.has(keyOf(card)) ? {...card, askedAt: now} : card);
+  return cards.map((card): Card => {
+    if (!askedKeys.has(keyOf(card))) {
+      return card;
+    }
+    if (isDueForRetry(card, now)) {
+      return {
+        ...card,
+        waitingSince: now,
+        retriesUsed: (card.retriesUsed ?? 0) + 1,
+      };
+    }
+    return {...card, waitingSince: now, lastAskedAt: now};
+  });
 }
 
 // ---- Answers ---------------------------------------------------------------
@@ -322,13 +386,15 @@ export function markAsked(cards: Card[], asked: Card[], now: number): Card[] {
 // city id together. An answer for a card that is not here is ignored.
 //  - Weather: the card takes it, is stamped with `now`, and loses its error.
 //  - An error: the card keeps its weather and its stamp, and holds the error.
-// Either way the card is no longer waiting.
-export function applyResults(
+// Either way the card is no longer waiting. It keeps its "last asked" time and
+// the retries it has used: an answer gives no retry back.
+export function applyWeatherAnswers(
     cards: Card[], groups: WeatherResultGroup[], now: number): Card[] {
   const outcomes = new Map<string, LocationOutcome>();
   for (const group of groups) {
     for (const result of group.results) {
-      outcomes.set(cityKey(group.providerId, result.cityId), result.result);
+      outcomes.set(
+          providerAndCityKey(group.providerId, result.cityId), result.result);
     }
   }
   return cards.map((card): Card => {
@@ -341,6 +407,12 @@ export function applyResults(
       city: card.city,
       supported: true,
     };
+    if (card.lastAskedAt !== undefined) {
+      answered.lastAskedAt = card.lastAskedAt;
+    }
+    if (card.retriesUsed !== undefined) {
+      answered.retriesUsed = card.retriesUsed;
+    }
     if (outcome.weather) {
       answered.weather = {...outcome.weather.reading};
       answered.weatherAt = now;
@@ -395,11 +467,11 @@ export function tickedKeys(cards: Card[]): Set<string> {
 }
 
 export function showsUpdatingMark(card: Card, now: number): boolean {
-  return card.askedAt !== undefined &&
-      now - card.askedAt >= UPDATING_MARK_AFTER_MS;
+  return card.waitingSince !== undefined &&
+      now - card.waitingSince >= SHOW_UPDATING_AFTER_WAITING_MS;
 }
 
 export function showsNoResponse(card: Card, now: number): boolean {
-  return card.askedAt !== undefined &&
-      now - card.askedAt >= NO_RESPONSE_AFTER_MS;
+  return card.waitingSince !== undefined &&
+      now - card.waitingSince >= SHOW_NO_RESPONSE_AFTER_WAITING_MS;
 }

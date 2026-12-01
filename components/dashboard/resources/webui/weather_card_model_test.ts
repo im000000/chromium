@@ -17,7 +17,7 @@
 
 import {WeatherCondition, WeatherErrorCode} from 'chrome://dashboard/dashboard.mojom-webui.js';
 import type {City, LocationResult, ProviderInfo, WeatherReading, WeatherResultGroup} from 'chrome://dashboard/dashboard.mojom-webui.js';
-import {allNormalCards, applyResults, buildRequests, cardsFromSavedState, checkAgainstList, cityKey, groupByCity, markAsked, NO_RESPONSE_AFTER_MS, SAVED_STATE_VERSION, showsNoResponse, showsUpdatingMark, sortCards, STALE_AFTER_MS, staleCards, tickedKeys, toSavedState, UPDATING_MARK_AFTER_MS} from 'chrome://dashboard/weather_card_model.js';
+import {allSupportedCards, applyWeatherAnswers, buildRequests, cardsDueForRefresh, cardsFromSavedState, cardsNeedingFreshWeather, checkAgainstBrowserList, groupByCity, MAX_RETRIES, providerAndCityKey, recordAskedTime, RETRY_WINDOW_MS, SAVED_STATE_VERSION, SHOW_NO_RESPONSE_AFTER_WAITING_MS, SHOW_UPDATING_AFTER_WAITING_MS, showsNoResponse, showsUpdatingMark, sortCards, tickedKeys, toSavedState, WEATHER_REFRESH_INTERVAL_MS} from 'chrome://dashboard/weather_card_model.js';
 import type {Card, CardProvider} from 'chrome://dashboard/weather_card_model.js';
 import {assertDeepEquals, assertEquals, assertFalse, assertTrue} from 'chrome://webui-test/chai_assert.js';
 
@@ -193,7 +193,7 @@ suite('WeatherCardModelTest', function() {
     const boston = card(OPEN_METEO, BOSTON, {
       weather: reading(12.5, WeatherCondition.kRain, 18.0),
       weatherAt: T,
-      askedAt: T,
+      waitingSince: T,
       error: {code: WeatherErrorCode.kTimeout, retryable: true},
     });
     const seattle = card(OPEN_METEO, SEATTLE);
@@ -210,7 +210,7 @@ suite('WeatherCardModelTest', function() {
     assertEquals(undefined, loadedSeattle.weather);
     assertEquals(undefined, loadedSeattle.weatherAt);
     for (const c of loaded) {
-      assertEquals(undefined, c.askedAt, c.city.id);
+      assertEquals(undefined, c.waitingSince, c.city.id);
       assertEquals(undefined, c.error, c.city.id);
       assertTrue(c.supported, c.city.id);
     }
@@ -224,7 +224,7 @@ suite('WeatherCardModelTest', function() {
         OPEN_METEO, {...BOSTON, displayName: 'Boston (old)'},
         {weather, weatherAt: T});
 
-    const checked = checkAgainstList([saved], browsersList());
+    const checked = checkAgainstBrowserList([saved], browsersList());
 
     const boston = find(checked, OPEN_METEO, BOSTON);
     assertTrue(boston.supported);
@@ -240,7 +240,7 @@ suite('WeatherCardModelTest', function() {
       card(OPEN_METEO, TULSA, {weather, weatherAt: T}),
     ];
 
-    const checked = checkAgainstList(cards, browsersList());
+    const checked = checkAgainstBrowserList(cards, browsersList());
 
     assertEquals(2, checked.length);
     assertTrue(find(checked, OPEN_METEO, BOSTON).supported);
@@ -255,7 +255,7 @@ suite('WeatherCardModelTest', function() {
   test('WholeSourceGoneMakesItsCardsNotSupported', function() {
     const cards = [card(OPEN_METEO, BOSTON), card(NWS, NEW_YORK)];
 
-    const checked = checkAgainstList(cards, [source(OPEN_METEO, 50)]);
+    const checked = checkAgainstBrowserList(cards, [source(OPEN_METEO, 50)]);
 
     assertEquals(2, checked.length);
     assertTrue(find(checked, OPEN_METEO, BOSTON).supported);
@@ -269,16 +269,16 @@ suite('WeatherCardModelTest', function() {
       card(OPEN_METEO, TULSA),
     ];
 
-    const checked = checkAgainstList(cards, [source(OPEN_METEO, 2)]);
+    const checked = checkAgainstBrowserList(cards, [source(OPEN_METEO, 2)]);
 
     // Two supported cards is not over a limit of two: both are still there.
     assertTrue(find(checked, OPEN_METEO, BOSTON).supported);
     assertTrue(find(checked, OPEN_METEO, SEATTLE).supported);
     const ticked = tickedKeys(checked);
     assertEquals(2, ticked.size);
-    assertTrue(ticked.has(cityKey('open-meteo', 'boston')));
-    assertTrue(ticked.has(cityKey('open-meteo', 'seattle')));
-    assertFalse(ticked.has(cityKey('open-meteo', 'tulsa')));
+    assertTrue(ticked.has(providerAndCityKey('open-meteo', 'boston')));
+    assertTrue(ticked.has(providerAndCityKey('open-meteo', 'seattle')));
+    assertFalse(ticked.has(providerAndCityKey('open-meteo', 'tulsa')));
   });
 
   test('DriftedCardsAreLeftOutOfTheSavedState', function() {
@@ -303,21 +303,22 @@ suite('WeatherCardModelTest', function() {
     ];
 
     // Three cards against a limit of two: that source starts again.
-    const overTheLimit =
-        checkAgainstList(cards, [source(OPEN_METEO, 2), source(NWS, 10)]);
+    const overTheLimit = checkAgainstBrowserList(
+        cards, [source(OPEN_METEO, 2), source(NWS, 10)]);
     assertEquals(1, overTheLimit.length);
     assertTrue(find(overTheLimit, NWS, NEW_YORK).supported);
 
     // Three cards against a limit of three: nothing is reset.
-    const atTheLimit =
-        checkAgainstList(cards, [source(OPEN_METEO, 3), source(NWS, 10)]);
+    const atTheLimit = checkAgainstBrowserList(
+        cards, [source(OPEN_METEO, 3), source(NWS, 10)]);
     assertEquals(4, atTheLimit.length);
   });
 
   // What is asked
 
   test('NoCardsMeansNoRequest', function() {
-    assertDeepEquals([], buildRequests(staleCards([], T), browsersList()));
+    assertDeepEquals(
+        [], buildRequests(cardsNeedingFreshWeather([], T), browsersList()));
   });
 
   test('OnlyDriftedCardsMeansNoRequest', function() {
@@ -326,8 +327,8 @@ suite('WeatherCardModelTest', function() {
       card(NWS, TULSA, {supported: false}),
     ];
 
-    const stale = staleCards(cards, T);
-    const normal = allNormalCards(cards);
+    const stale = cardsNeedingFreshWeather(cards, T);
+    const normal = allSupportedCards(cards);
 
     assertDeepEquals([], stale);
     assertDeepEquals([], normal);
@@ -337,23 +338,23 @@ suite('WeatherCardModelTest', function() {
 
   test('CardWithNoWeatherIsStale', function() {
     const cards = [card(OPEN_METEO, BOSTON)];
-    assertDeepEquals(['boston'], cityIds(staleCards(cards, T)));
+    assertDeepEquals(['boston'], cityIds(cardsNeedingFreshWeather(cards, T)));
   });
 
   test('WeatherWellPastTheLimitIsStale', function() {
     const cards = [card(OPEN_METEO, BOSTON, {
       weather: reading(12.5, WeatherCondition.kRain),
-      weatherAt: T - 2 * STALE_AFTER_MS,
+      weatherAt: T - 2 * WEATHER_REFRESH_INTERVAL_MS,
     })];
-    assertDeepEquals(['boston'], cityIds(staleCards(cards, T)));
+    assertDeepEquals(['boston'], cityIds(cardsNeedingFreshWeather(cards, T)));
   });
 
   test('WeatherWellInsideTheLimitIsNotStale', function() {
     const cards = [card(OPEN_METEO, BOSTON, {
       weather: reading(12.5, WeatherCondition.kRain),
-      weatherAt: T - STALE_AFTER_MS / 2,
+      weatherAt: T - WEATHER_REFRESH_INTERVAL_MS / 2,
     })];
-    assertDeepEquals([], staleCards(cards, T));
+    assertDeepEquals([], cardsNeedingFreshWeather(cards, T));
   });
 
   test('TenCardsFourStaleAsksForJustTheFour', function() {
@@ -369,15 +370,15 @@ suite('WeatherCardModelTest', function() {
     }
     // The stale ones are spread out, so their place in the list is no help.
     const staleIds = ['city-1', 'city-4', 'city-6', 'city-9'];
-    const cards = cities.map(
-        c => card(OPEN_METEO, c, {
-          weather: reading(12.5, WeatherCondition.kRain),
-          weatherAt: staleIds.includes(c.id) ? T - 2 * STALE_AFTER_MS :
-                                               T - STALE_AFTER_MS / 2,
-        }));
+    const cards = cities.map(c => card(OPEN_METEO, c, {
+                               weather: reading(12.5, WeatherCondition.kRain),
+                               weatherAt: staleIds.includes(c.id) ?
+                                   T - 2 * WEATHER_REFRESH_INTERVAL_MS :
+                                   T - WEATHER_REFRESH_INTERVAL_MS / 2,
+                             }));
 
-    const requests =
-        buildRequests(staleCards(cards, T), [source(OPEN_METEO, 50, cities)]);
+    const requests = buildRequests(
+        cardsNeedingFreshWeather(cards, T), [source(OPEN_METEO, 50, cities)]);
 
     assertEquals(1, requests.length);
     assertEquals('open-meteo', requests[0]!.providerId);
@@ -391,7 +392,8 @@ suite('WeatherCardModelTest', function() {
       card(NWS, NEW_YORK),
     ];
 
-    const requests = buildRequests(staleCards(cards, T), browsersList());
+    const requests =
+        buildRequests(cardsNeedingFreshWeather(cards, T), browsersList());
 
     assertEquals(2, requests.length);
     assertDeepEquals(
@@ -405,10 +407,10 @@ suite('WeatherCardModelTest', function() {
   test('CardWhoseLastAnswerWasAnErrorIsStaleAgain', function() {
     const cards = [card(OPEN_METEO, BOSTON, {
       weather: reading(12.5, WeatherCondition.kRain),
-      weatherAt: T - 2 * STALE_AFTER_MS,
+      weatherAt: T - 2 * WEATHER_REFRESH_INTERVAL_MS,
     })];
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards,
         [group('open-meteo', [errorFor(
                                  'boston', WeatherErrorCode.kTimeout, true)])],
@@ -417,27 +419,29 @@ suite('WeatherCardModelTest', function() {
     // An error does not stamp the card, so it is asked again on the next
     // showing, not 15 minutes later.
     assertDeepEquals(
-        ['boston'], cityIds(staleCards(answered, T + STALE_AFTER_MS / 2)));
+        ['boston'],
+        cityIds(cardsNeedingFreshWeather(
+            answered, T + WEATHER_REFRESH_INTERVAL_MS / 2)));
   });
 
   test('StampLaterThanTheClockIsStale', function() {
     const cards = [card(OPEN_METEO, BOSTON, {
       weather: reading(12.5, WeatherCondition.kRain),
-      weatherAt: T + 2 * STALE_AFTER_MS,
+      weatherAt: T + 2 * WEATHER_REFRESH_INTERVAL_MS,
     })];
-    assertDeepEquals(['boston'], cityIds(staleCards(cards, T)));
+    assertDeepEquals(['boston'], cityIds(cardsNeedingFreshWeather(cards, T)));
   });
 
   // Answers applied
 
   test('WeatherUpdatesTheCardAndStampsIt', function() {
     const cards = [card(OPEN_METEO, BOSTON, {
-      askedAt: T - UPDATING_MARK_AFTER_MS / 2,
+      waitingSince: T - SHOW_UPDATING_AFTER_WAITING_MS / 2,
       error: {code: WeatherErrorCode.kServerError, retryable: true},
     })];
     const weather = reading(13.0, WeatherCondition.kCloudy, 18.0);
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards, [group('open-meteo', [weatherFor('boston', weather)])], T);
 
     const boston = find(answered, OPEN_METEO, BOSTON);
@@ -445,13 +449,13 @@ suite('WeatherCardModelTest', function() {
     // The page's clock, not the time the browser sent.
     assertEquals(T, boston.weatherAt);
     assertEquals(undefined, boston.error);
-    assertEquals(undefined, boston.askedAt);
+    assertEquals(undefined, boston.waitingSince);
   });
 
   test('MissingWindStaysMissing', function() {
-    const cards = [card(OPEN_METEO, BOSTON, {askedAt: T})];
+    const cards = [card(OPEN_METEO, BOSTON, {waitingSince: T})];
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards,
         [group(
             'open-meteo',
@@ -464,12 +468,12 @@ suite('WeatherCardModelTest', function() {
 
   test('ErrorKeepsTheWeatherAndItsStamp', function() {
     const weather = reading(12.5, WeatherCondition.kRain, 18.0);
-    const stamp = T - 2 * STALE_AFTER_MS;
+    const stamp = T - 2 * WEATHER_REFRESH_INTERVAL_MS;
     const cards = [
-      card(OPEN_METEO, BOSTON, {weather, weatherAt: stamp, askedAt: T}),
+      card(OPEN_METEO, BOSTON, {weather, weatherAt: stamp, waitingSince: T}),
     ];
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards,
         [group('open-meteo', [errorFor(
                                  'boston', WeatherErrorCode.kTimeout, true)])],
@@ -480,16 +484,16 @@ suite('WeatherCardModelTest', function() {
     assertEquals(stamp, boston.weatherAt);
     assertDeepEquals(
         {code: WeatherErrorCode.kTimeout, retryable: true}, boston.error);
-    assertEquals(undefined, boston.askedAt);
+    assertEquals(undefined, boston.waitingSince);
   });
 
   test('UnknownSourceAndNoCoverageKeepTheCard', function() {
     const codes =
         [WeatherErrorCode.kUnknownProvider, WeatherErrorCode.kNoCoverage];
     for (const code of codes) {
-      const cards = [card(NWS, NEW_YORK, {askedAt: T})];
+      const cards = [card(NWS, NEW_YORK, {waitingSince: T})];
 
-      const answered = applyResults(
+      const answered = applyWeatherAnswers(
           cards, [group('nws', [errorFor('new-york', code, false)])], T);
 
       assertEquals(1, answered.length);
@@ -500,10 +504,10 @@ suite('WeatherCardModelTest', function() {
   });
 
   test('AnswerForACardThatIsGoneIsIgnored', function() {
-    const cards = [card(OPEN_METEO, BOSTON, {askedAt: T})];
+    const cards = [card(OPEN_METEO, BOSTON, {waitingSince: T})];
     const weather = reading(13.0, WeatherCondition.kCloudy);
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards,
         [group(
             'open-meteo',
@@ -519,30 +523,30 @@ suite('WeatherCardModelTest', function() {
 
   test('TheTwoIdsPickTheRightCard', function() {
     const cards = [
-      card(OPEN_METEO, CHICAGO, {askedAt: T}),
-      card(NWS, CHICAGO, {askedAt: T}),
+      card(OPEN_METEO, CHICAGO, {waitingSince: T}),
+      card(NWS, CHICAGO, {waitingSince: T}),
     ];
     const weather = reading(5.0, WeatherCondition.kSnow);
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards, [group('nws', [weatherFor('chicago', weather)])], T);
 
     assertDeepEquals(weather, find(answered, NWS, CHICAGO).weather);
     const other = find(answered, OPEN_METEO, CHICAGO);
     assertEquals(undefined, other.weather);
-    assertEquals(T, other.askedAt);
+    assertEquals(T, other.waitingSince);
   });
 
   test('TwoGroupsInOnePushAreBothApplied', function() {
     const cards = [
-      card(OPEN_METEO, BOSTON, {askedAt: T}),
-      card(NWS, NEW_YORK, {askedAt: T}),
+      card(OPEN_METEO, BOSTON, {waitingSince: T}),
+      card(NWS, NEW_YORK, {waitingSince: T}),
     ];
     const bostonWeather = reading(13.0, WeatherCondition.kCloudy);
     const newYorkWeather = reading(3.0, WeatherCondition.kSnow);
 
     // The groups come in the other order than the cards.
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards,
         [
           group('nws', [weatherFor('new-york', newYorkWeather)]),
@@ -556,14 +560,14 @@ suite('WeatherCardModelTest', function() {
 
   test('OneCardsErrorLeavesTheOthersUnchanged', function() {
     const oldWeather = reading(9.0, WeatherCondition.kRain);
-    const stamp = T - 2 * STALE_AFTER_MS;
+    const stamp = T - 2 * WEATHER_REFRESH_INTERVAL_MS;
     const cards = [
       card(OPEN_METEO, BOSTON, {weather: oldWeather, weatherAt: stamp}),
       card(OPEN_METEO, SEATTLE, {weather: oldWeather, weatherAt: stamp}),
     ];
     const newWeather = reading(13.0, WeatherCondition.kCloudy);
 
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         cards, [group(
                    'open-meteo',
                    [
@@ -582,13 +586,13 @@ suite('WeatherCardModelTest', function() {
   });
 
   test('TheSameAnswerTwiceLeavesTheSameCard', function() {
-    const cards = [card(OPEN_METEO, BOSTON, {askedAt: T})];
+    const cards = [card(OPEN_METEO, BOSTON, {waitingSince: T})];
     const groups = [group(
         'open-meteo',
         [weatherFor('boston', reading(13.0, WeatherCondition.kCloudy))])];
 
-    const once = applyResults(cards, groups, T);
-    const twice = applyResults(once, groups, T);
+    const once = applyWeatherAnswers(cards, groups, T);
+    const twice = applyWeatherAnswers(once, groups, T);
 
     assertEquals(1, twice.length);
     assertDeepEquals(once, twice);
@@ -601,24 +605,26 @@ suite('WeatherCardModelTest', function() {
     const boston = card(OPEN_METEO, BOSTON, {weather, weatherAt: T});
     const seattle = card(OPEN_METEO, SEATTLE, {weather, weatherAt: T});
 
-    const asked = markAsked([boston, seattle], [boston], T);
+    const asked = recordAskedTime([boston, seattle], [boston], T);
 
     const askedBoston = find(asked, OPEN_METEO, BOSTON);
-    assertEquals(T, askedBoston.askedAt);
+    assertEquals(T, askedBoston.waitingSince);
     assertDeepEquals(weather, askedBoston.weather);
-    assertEquals(undefined, find(asked, OPEN_METEO, SEATTLE).askedAt);
+    assertEquals(undefined, find(asked, OPEN_METEO, SEATTLE).waitingSince);
     // The card that was handed in is not changed.
-    assertEquals(undefined, boston.askedAt);
+    assertEquals(undefined, boston.waitingSince);
   });
 
   test('UpdatingMarkShowsOnlyAfterTheWait', function() {
-    const boston = card(OPEN_METEO, BOSTON, {askedAt: T});
+    const boston = card(OPEN_METEO, BOSTON, {waitingSince: T});
 
-    assertFalse(showsUpdatingMark(boston, T + UPDATING_MARK_AFTER_MS / 2));
-    assertTrue(showsUpdatingMark(boston, T + 2 * UPDATING_MARK_AFTER_MS));
+    assertFalse(
+        showsUpdatingMark(boston, T + SHOW_UPDATING_AFTER_WAITING_MS / 2));
+    assertTrue(
+        showsUpdatingMark(boston, T + 2 * SHOW_UPDATING_AFTER_WAITING_MS));
 
-    const later = T + 2 * UPDATING_MARK_AFTER_MS;
-    const answered = applyResults(
+    const later = T + 2 * SHOW_UPDATING_AFTER_WAITING_MS;
+    const answered = applyWeatherAnswers(
         [boston],
         [group(
             'open-meteo',
@@ -628,19 +634,21 @@ suite('WeatherCardModelTest', function() {
 
     // A card that was never asked.
     assertFalse(showsUpdatingMark(
-        card(OPEN_METEO, SEATTLE), T + 2 * UPDATING_MARK_AFTER_MS));
+        card(OPEN_METEO, SEATTLE), T + 2 * SHOW_UPDATING_AFTER_WAITING_MS));
   });
 
   test('NoResponseShowsOnlyAfterTheLongWait', function() {
-    const boston = card(OPEN_METEO, BOSTON, {askedAt: T});
+    const boston = card(OPEN_METEO, BOSTON, {waitingSince: T});
 
-    assertFalse(showsNoResponse(boston, T + NO_RESPONSE_AFTER_MS / 2));
-    assertTrue(showsNoResponse(boston, T + 2 * NO_RESPONSE_AFTER_MS));
+    assertFalse(
+        showsNoResponse(boston, T + SHOW_NO_RESPONSE_AFTER_WAITING_MS / 2));
+    assertTrue(
+        showsNoResponse(boston, T + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS));
 
     // A late answer is still taken, and the note goes away.
-    const late = T + 3 * NO_RESPONSE_AFTER_MS;
+    const late = T + 3 * SHOW_NO_RESPONSE_AFTER_WAITING_MS;
     const weather = reading(13.0, WeatherCondition.kCloudy);
-    const answered = applyResults(
+    const answered = applyWeatherAnswers(
         [boston], [group('open-meteo', [weatherFor('boston', weather)])], late);
     const answeredBoston = find(answered, OPEN_METEO, BOSTON);
     assertDeepEquals(weather, answeredBoston.weather);
@@ -733,5 +741,277 @@ suite('WeatherCardModelTest', function() {
     assertDeepEquals(portlands, portlandGroups.flat());
 
     assertDeepEquals([], groupByCity([]));
+  });
+
+  // Refreshing by itself, and retries
+  //
+  // "Old" weather is two refresh intervals old; "fresh" weather is half of
+  // one. A card "with no reply" was sent two "No response" waits ago and is
+  // still waiting: that is well past the wait, and well inside the retry
+  // window.
+
+  const RAIN = reading(12.5, WeatherCondition.kRain);
+  const OLD_WEATHER: Partial<Card> = {
+    weather: RAIN,
+    weatherAt: T - 2 * WEATHER_REFRESH_INTERVAL_MS,
+  };
+  const FRESH_WEATHER: Partial<Card> = {
+    weather: RAIN,
+    weatherAt: T - WEATHER_REFRESH_INTERVAL_MS / 2,
+  };
+  const ASKED_LONG_AGO = T - 2 * WEATHER_REFRESH_INTERVAL_MS;
+  const NO_REPLY_SINCE = T - 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS;
+  const A_MOMENT_AGO = T - SHOW_NO_RESPONSE_AFTER_WAITING_MS / 2;
+
+  function retriesUsed(c: Card): number {
+    return c.retriesUsed ?? 0;
+  }
+
+  function serverError(): LocationResult {
+    return errorFor('boston', WeatherErrorCode.kServerError, true);
+  }
+
+  function cloudyWeather(): LocationResult {
+    return weatherFor('boston', reading(13.0, WeatherCondition.kCloudy));
+  }
+
+  test('TileWithOldWeatherNotAskedLatelyIsDue', function() {
+    const cases: Array<[string, Card]> = [
+      ['old weather, never asked', card(OPEN_METEO, BOSTON, OLD_WEATHER)],
+      [
+        'old weather, asked long ago',
+        card(OPEN_METEO, BOSTON, {...OLD_WEATHER, lastAskedAt: ASKED_LONG_AGO}),
+      ],
+      [
+        'no weather, asked long ago',
+        card(OPEN_METEO, BOSTON, {lastAskedAt: ASKED_LONG_AGO}),
+      ],
+    ];
+    for (const [what, boston] of cases) {
+      assertDeepEquals(
+          ['boston'], cityIds(cardsDueForRefresh([boston], T)), what);
+    }
+  });
+
+  test('TileWithFreshWeatherIsNotDue', function() {
+    const cases: Array<[string, Card]> = [
+      // A tile shown from the saved state.
+      ['fresh weather, never asked', card(OPEN_METEO, BOSTON, FRESH_WEATHER)],
+      // A tile that was just refreshed.
+      [
+        'fresh weather, asked lately',
+        card(OPEN_METEO, BOSTON, {
+          ...FRESH_WEATHER,
+          lastAskedAt: T - WEATHER_REFRESH_INTERVAL_MS / 2,
+        }),
+      ],
+    ];
+    for (const [what, boston] of cases) {
+      assertDeepEquals([], cardsDueForRefresh([boston], T), what);
+    }
+  });
+
+  test('TileAskedLatelyIsNotDueEvenWithOldWeather', function() {
+    // The last answer was an error, so the weather is still old. An error is
+    // never retried: the tile waits for its next refresh.
+    const failed = (lastAskedAt: number) => card(OPEN_METEO, BOSTON, {
+      ...OLD_WEATHER,
+      error: {code: WeatherErrorCode.kServerError, retryable: true},
+      lastAskedAt,
+    });
+
+    assertDeepEquals(
+        [],
+        cardsDueForRefresh([failed(T - WEATHER_REFRESH_INTERVAL_MS / 2)], T));
+    assertDeepEquals(
+        ['boston'], cityIds(cardsDueForRefresh([failed(ASKED_LONG_AGO)], T)));
+  });
+
+  test('TileWhoseCityLeftTheListIsNeverDue', function() {
+    const cards = [
+      card(OPEN_METEO, TULSA, {...OLD_WEATHER, supported: false}),
+      card(OPEN_METEO, BOSTON, OLD_WEATHER),
+    ];
+    assertDeepEquals(['boston'], cityIds(cardsDueForRefresh(cards, T)));
+  });
+
+  test('LastAskedTimeLaterThanTheClockCountsAsLongAgo', function() {
+    // The clock was set back after the tile was asked.
+    const cards = [card(OPEN_METEO, BOSTON, {
+      ...OLD_WEATHER,
+      lastAskedAt: T + 2 * WEATHER_REFRESH_INTERVAL_MS,
+    })];
+    assertDeepEquals(['boston'], cityIds(cardsDueForRefresh(cards, T)));
+  });
+
+  test('RetriesAndAskedTimesAreNeverSaved', function() {
+    const boston = card(OPEN_METEO, BOSTON, {
+      ...FRESH_WEATHER,
+      waitingSince: T,
+      lastAskedAt: T,
+      retriesUsed: MAX_RETRIES - 1,
+      error: {code: WeatherErrorCode.kTimeout, retryable: true},
+    });
+
+    const saved = toSavedState([boston]);
+
+    assertEquals(SAVED_STATE_VERSION, saved.version);
+    assertEquals(1, saved.cards.length);
+    assertDeepEquals(
+        ['city', 'provider', 'weather', 'weatherAt'],
+        Object.keys(saved.cards[0]!).sort());
+
+    const loaded = find(cardsFromSavedState(saved), OPEN_METEO, BOSTON);
+    assertEquals(undefined, loaded.waitingSince);
+    assertEquals(undefined, loaded.lastAskedAt);
+    assertEquals(0, retriesUsed(loaded));
+    assertEquals(undefined, loaded.error);
+  });
+
+  test('AnAnswerKeepsTheLastAskedTime', function() {
+    const lastAskedAt = T - WEATHER_REFRESH_INTERVAL_MS / 2;
+    const cards =
+        [card(OPEN_METEO, BOSTON, {lastAskedAt, waitingSince: lastAskedAt})];
+    const answers: Array<[string, LocationResult]> = [
+      ['weather', cloudyWeather()],
+      ['an error', serverError()],
+    ];
+    for (const [what, answer] of answers) {
+      const answered =
+          applyWeatherAnswers(cards, [group('open-meteo', [answer])], T);
+      assertEquals(
+          lastAskedAt, find(answered, OPEN_METEO, BOSTON).lastAskedAt, what);
+    }
+  });
+
+  test('TileWithNoReplyInsideTheRetryWindowIsAskedAgain', function() {
+    // Fresh weather on purpose: a retry does not depend on the weather's age.
+    const sentAt = (time: number) => card(
+        OPEN_METEO, BOSTON,
+        {...FRESH_WEATHER, lastAskedAt: time, waitingSince: time});
+
+    assertDeepEquals(
+        ['boston'], cityIds(cardsDueForRefresh([sentAt(NO_REPLY_SINCE)], T)));
+    // Still waiting, with no "No response" note yet.
+    assertDeepEquals([], cardsDueForRefresh([sentAt(A_MOMENT_AGO)], T));
+  });
+
+  test('TileWithNoReplyPastTheRetryWindowWaitsForTheNextRefresh', function() {
+    const silent = (lastAskedAt: number) => card(
+        OPEN_METEO, BOSTON,
+        {...OLD_WEATHER, lastAskedAt, waitingSince: NO_REPLY_SINCE});
+
+    // Past the retry window, inside the refresh interval.
+    assertDeepEquals(
+        [], cardsDueForRefresh([silent(T - 2 * RETRY_WINDOW_MS)], T));
+    // The next refresh comes round all the same.
+    assertDeepEquals(
+        ['boston'], cityIds(cardsDueForRefresh([silent(ASKED_LONG_AGO)], T)));
+  });
+
+  test('ThereIsNoFourthRetry', function() {
+    const silent = (used: number) => card(OPEN_METEO, BOSTON, {
+      ...FRESH_WEATHER,
+      lastAskedAt: T - RETRY_WINDOW_MS / 2,
+      waitingSince: NO_REPLY_SINCE,
+      retriesUsed: used,
+    });
+
+    assertDeepEquals([], cardsDueForRefresh([silent(MAX_RETRIES)], T));
+    assertDeepEquals(
+        ['boston'], cityIds(cardsDueForRefresh([silent(MAX_RETRIES - 1)], T)));
+  });
+
+  test('OnceTheRetriesAreUsedARefreshIsAskedOnceAndNotRetried', function() {
+    const boston = card(OPEN_METEO, BOSTON, {
+      ...OLD_WEATHER,
+      lastAskedAt: ASKED_LONG_AGO,
+      waitingSince: ASKED_LONG_AGO,
+      retriesUsed: MAX_RETRIES,
+    });
+
+    // The refresh carries on.
+    assertDeepEquals(['boston'], cityIds(cardsDueForRefresh([boston], T)));
+
+    const asked = recordAskedTime([boston], [boston], T);
+    const askedBoston = find(asked, OPEN_METEO, BOSTON);
+    assertEquals(T, askedBoston.lastAskedAt);
+    assertEquals(MAX_RETRIES, retriesUsed(askedBoston));
+
+    // No reply again, and no retry this time.
+    assertDeepEquals(
+        [],
+        cardsDueForRefresh(asked, T + 2 * SHOW_NO_RESPONSE_AFTER_WAITING_MS));
+  });
+
+  test('ARetryUsesOneOfTheThreeAndAnOrdinaryAskUsesNone', function() {
+    const cases: Array<[string, Card, number]> = [
+      [
+        'no reply, inside the retry window',
+        card(
+            OPEN_METEO, BOSTON,
+            {lastAskedAt: NO_REPLY_SINCE, waitingSince: NO_REPLY_SINCE}),
+        1,
+      ],
+      [
+        // Apply pressed twice in a moment.
+        'asked a moment ago',
+        card(
+            OPEN_METEO, BOSTON,
+            {lastAskedAt: A_MOMENT_AGO, waitingSince: A_MOMENT_AGO}),
+        0,
+      ],
+      [
+        'an ordinary refresh',
+        card(OPEN_METEO, BOSTON, {...OLD_WEATHER, lastAskedAt: ASKED_LONG_AGO}),
+        0,
+      ],
+    ];
+    for (const [what, boston, used] of cases) {
+      const waitingSince = boston.waitingSince;
+
+      const asked =
+          find(recordAskedTime([boston], [boston], T), OPEN_METEO, BOSTON);
+
+      assertEquals(used, retriesUsed(asked), what);
+      assertEquals(T, asked.waitingSince, what);
+      // The card that was handed in is not changed.
+      assertEquals(waitingSince, boston.waitingSince, what);
+      assertEquals(undefined, boston.retriesUsed, what);
+    }
+  });
+
+  test('ARetryDoesNotMoveTheNextRefresh', function() {
+    const silent = card(
+        OPEN_METEO, BOSTON,
+        {lastAskedAt: NO_REPLY_SINCE, waitingSince: NO_REPLY_SINCE});
+    const retried =
+        find(recordAskedTime([silent], [silent], T), OPEN_METEO, BOSTON);
+    assertEquals(NO_REPLY_SINCE, retried.lastAskedAt);
+
+    const old =
+        card(OPEN_METEO, BOSTON, {...OLD_WEATHER, lastAskedAt: ASKED_LONG_AGO});
+    const refreshed =
+        find(recordAskedTime([old], [old], T), OPEN_METEO, BOSTON);
+    assertEquals(T, refreshed.lastAskedAt);
+  });
+
+  test('GoodWeatherDoesNotGiveTheRetriesBack', function() {
+    const cards = [card(OPEN_METEO, BOSTON, {
+      lastAskedAt: A_MOMENT_AGO,
+      waitingSince: A_MOMENT_AGO,
+      retriesUsed: MAX_RETRIES - 1,
+    })];
+    const answers: Array<[string, LocationResult]> = [
+      ['weather', cloudyWeather()],
+      ['an error', serverError()],
+    ];
+    for (const [what, answer] of answers) {
+      const answered =
+          applyWeatherAnswers(cards, [group('open-meteo', [answer])], T);
+      assertEquals(
+          MAX_RETRIES - 1, retriesUsed(find(answered, OPEN_METEO, BOSTON)),
+          what);
+    }
   });
 });

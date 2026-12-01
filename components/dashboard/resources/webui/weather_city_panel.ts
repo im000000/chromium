@@ -25,7 +25,7 @@ import {CrLitElement, css, html, nothing} from '//resources/lit/v3_0/lit.rollup.
 import type {CSSResultGroup, PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import type {City, ProviderInfo} from './dashboard.mojom-webui.js';
-import {cityKey} from './weather_card_model.js';
+import {providerAndCityKey} from './weather_card_model.js';
 
 export interface CityToggledDetail {
   providerId: string;
@@ -317,7 +317,7 @@ export class WeatherCityPanelElement extends I18nMixinLit
 
   private tickedCount_(provider: ProviderInfo): number {
     return provider.cities
-        .filter(c => this.selected.has(cityKey(provider.id, c.id)))
+        .filter(c => this.selected.has(providerAndCityKey(provider.id, c.id)))
         .length;
   }
 
@@ -408,7 +408,8 @@ export class WeatherCityPanelElement extends I18nMixinLit
                             nothing}
       ${
         isOpen ? cities.map(c => {
-          const checked = this.selected.has(cityKey(provider.id, c.id));
+          const checked =
+              this.selected.has(providerAndCityKey(provider.id, c.id));
           return html`
         <cr-checkbox class="city" data-provider-id="${provider.id}"
             data-city-id="${c.id}"

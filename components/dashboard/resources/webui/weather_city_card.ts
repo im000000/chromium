@@ -5,8 +5,9 @@
 // weather-city-card — one city from one weather source, as a tile on the
 // Weather page.
 //
-//   in:   card  the card to draw (weather_card_model.ts)
-//         now   the page's clock, in milliseconds, when it was last read
+//   in:   card          the card to draw (weather_card_model.ts)
+//         clockReading  the page's clock, in milliseconds, when it was last
+//                       read
 //   out:  'card-remove' with {providerId, cityId}, when the x is pressed
 //
 // It holds no state and fetches nothing: the same card and the same time
@@ -414,12 +415,12 @@ export class WeatherCityCardElement extends I18nMixinLit
   static override get properties() {
     return {
       card: {type: Object},
-      now: {type: Number},
+      clockReading: {type: Number},
     };
   }
 
   accessor card: Card|null = null;
-  accessor now: number = 0;
+  accessor clockReading: number = 0;
 
   // Puts the keyboard focus on this tile's x.
   focusRemove() {
@@ -523,7 +524,7 @@ export class WeatherCityCardElement extends I18nMixinLit
     if (!card) {
       return nothing;
     }
-    const state = tileState(card, this.now);
+    const state = tileState(card, this.clockReading);
     const weather = card.weather;
     const sentenceId = tileSentenceId(state, weather !== undefined);
     const sentence = sentenceId ? this.i18n(sentenceId) : '';

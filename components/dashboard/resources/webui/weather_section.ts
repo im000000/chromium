@@ -35,8 +35,14 @@
 // When it asks for weather:
 //  - once the browser's list has arrived: for the cards with no weather newer
 //    than 15 minutes;
-//  - on Apply: for every card.
-// Nothing is sent while the panel is open, on Cancel, or when the user leaves.
+//  - on Apply: for every card;
+//  - on a check, once a minute while the tab is visible: for the cards that
+//    are due. A card is refreshed every 15 minutes; a request that got no
+//    reply at all is sent again, at most three times;
+//  - when the tab is shown again: for the cards with no weather newer than 15
+//    minutes.
+// Nothing is sent while the panel is open, on Cancel, while the tab is hidden,
+// or when the user leaves.
 //
 // When it saves: on Apply, when the user leaves this section, and when the tab
 // is hidden or closed. Nothing is saved while the panel is open or on Cancel.
@@ -57,7 +63,7 @@ import type {CSSResultGroup, PropertyValues} from '//resources/lit/v3_0/lit.roll
 import {BrowserProxy} from './browser_proxy.js';
 import {WeatherCondition} from './dashboard.mojom-webui.js';
 import type {ProviderInfo, WeatherResultGroup} from './dashboard.mojom-webui.js';
-import {addCard, allNormalCards, applyResults, buildRequests, cardsFromSavedState, checkAgainstList, cityKey, groupByCity, markAsked, NO_RESPONSE_AFTER_MS, removeCard, sortCards, staleCards, tickedKeys, toSavedState, UPDATING_MARK_AFTER_MS} from './weather_card_model.js';
+import {addCard, allSupportedCards, applyWeatherAnswers, buildRequests, cardsDueForRefresh, cardsFromSavedState, cardsNeedingFreshWeather, checkAgainstBrowserList, groupByCity, providerAndCityKey, recordAskedTime, REFRESH_CHECK_INTERVAL_MS, removeCard, SHOW_NO_RESPONSE_AFTER_WAITING_MS, SHOW_UPDATING_AFTER_WAITING_MS, sortCards, tickedKeys, toSavedState} from './weather_card_model.js';
 import type {Card} from './weather_card_model.js';
 import {readWeatherState, writeWeatherState} from './weather_card_storage.js';
 import {tileSentenceId, tileState, TileState, weatherSizes} from './weather_city_card.js';
@@ -66,7 +72,7 @@ import type {CityToggledDetail} from './weather_city_panel.js';
 import {weatherIcon} from './weather_icons.js';
 
 function keyOf(card: Card): string {
-  return cityKey(card.provider.id, card.city.id);
+  return providerAndCityKey(card.provider.id, card.city.id);
 }
 
 // Every request carries a new number. One counter for the page, so a number is
@@ -200,7 +206,7 @@ export class WeatherSectionElement extends I18nMixinLit
     return {
       providers: {type: Array},
       cards_: {type: Array, state: true},
-      now_: {type: Number, state: true},
+      lastClockReading_: {type: Number, state: true},
       panelOpen_: {type: Boolean, state: true},
       picks_: {type: Object, state: true},
     };
@@ -208,7 +214,7 @@ export class WeatherSectionElement extends I18nMixinLit
 
   // Whether the cards have been checked against the browser's list since this
   // section was shown.
-  private listChecked_ = false;
+  private checkedAgainstBrowserList_ = false;
 
   // Stops listening for the browser's answers. Set while the section is
   // shown.
@@ -218,12 +224,25 @@ export class WeatherSectionElement extends I18nMixinLit
   private picksCleared_ = false;
 
   // Timers that redraw the tiles when a wait has lasted long enough.
-  private waitTimers_ = new Set<number>();
+  private redrawTimers_ = new Set<number>();
+
+  // The repeating timer of the checks. null while no check is scheduled.
+  private refreshCheckTimer_: number|null = null;
 
   private onVisibilityChange_ = () => {
     if (document.visibilityState === 'hidden') {
       // The tab is hidden, or is being closed.
       this.save_();
+      this.stopRefreshChecks_();
+      return;
+    }
+    // The tab is shown again. This is not a new start: nothing kept on the
+    // cards is cleared. Old weather is asked for at once, as when the section
+    // is shown, and the checks start again.
+    this.startRefreshChecks_();
+    if (this.checkedAgainstBrowserList_ && !this.panelOpen_) {
+      this.requestWeatherFor_(
+          cardsNeedingFreshWeather(this.cards_, Date.now()));
     }
   };
 
@@ -235,7 +254,7 @@ export class WeatherSectionElement extends I18nMixinLit
   protected accessor cards_: Card[] = [];
 
   // The page's clock when it was last read. The tiles are drawn from it.
-  protected accessor now_: number = 0;
+  protected accessor lastClockReading_: number = 0;
 
   // Whether the city panel is open. View state, owned here.
   protected accessor panelOpen_: boolean = false;
@@ -246,10 +265,10 @@ export class WeatherSectionElement extends I18nMixinLit
 
   override connectedCallback() {
     super.connectedCallback();
-    this.listChecked_ = false;
+    this.checkedAgainstBrowserList_ = false;
     this.panelOpen_ = false;
     this.picks_ = null;
-    this.now_ = Date.now();
+    this.lastClockReading_ = Date.now();
     this.cards_ = cardsFromSavedState(readWeatherState());
 
     const router = BrowserProxy.getInstance().callbackRouter;
@@ -257,6 +276,7 @@ export class WeatherSectionElement extends I18nMixinLit
         (groups: WeatherResultGroup[]) => this.onWeatherResults_(groups));
     this.stopListening_ = () => router.removeListener(listenerId);
     document.addEventListener('visibilitychange', this.onVisibilityChange_);
+    this.startRefreshChecks_();
   }
 
   override disconnectedCallback() {
@@ -266,8 +286,9 @@ export class WeatherSectionElement extends I18nMixinLit
     this.stopListening_();
     this.stopListening_ = () => {};
     document.removeEventListener('visibilitychange', this.onVisibilityChange_);
-    this.waitTimers_.forEach(timer => clearTimeout(timer));
-    this.waitTimers_.clear();
+    this.redrawTimers_.forEach(timer => clearTimeout(timer));
+    this.redrawTimers_.clear();
+    this.stopRefreshChecks_();
     this.save_();
   }
 
@@ -276,10 +297,11 @@ export class WeatherSectionElement extends I18nMixinLit
     // Once the browser's list has arrived, and once per showing: check the
     // saved cards against it, then ask for the ones whose weather is old.
     // Until then the cards show as they were saved, and nothing is asked.
-    if (!this.listChecked_ && this.providers.length > 0) {
-      this.listChecked_ = true;
-      this.cards_ = checkAgainstList(this.cards_, this.providers);
-      this.ask_(staleCards(this.cards_, Date.now()));
+    if (!this.checkedAgainstBrowserList_ && this.providers.length > 0) {
+      this.checkedAgainstBrowserList_ = true;
+      this.cards_ = checkAgainstBrowserList(this.cards_, this.providers);
+      this.requestWeatherFor_(
+          cardsNeedingFreshWeather(this.cards_, Date.now()));
     }
   }
 
@@ -294,6 +316,35 @@ export class WeatherSectionElement extends I18nMixinLit
     }
   }
 
+  // Starts the repeating check, if it is not running and the tab is visible.
+  private startRefreshChecks_() {
+    if (this.refreshCheckTimer_ !== null ||
+        document.visibilityState === 'hidden') {
+      return;
+    }
+    this.refreshCheckTimer_ =
+        setInterval(() => this.refreshDueTiles_(), REFRESH_CHECK_INTERVAL_MS);
+  }
+
+  // Stops the repeating check.
+  private stopRefreshChecks_() {
+    if (this.refreshCheckTimer_ !== null) {
+      clearInterval(this.refreshCheckTimer_);
+      this.refreshCheckTimer_ = null;
+    }
+  }
+
+  // One check: asks for the cards that are due. Which ones are due is a rule
+  // in weather_card_model.ts; the timer knows nothing about cards. Nothing is
+  // asked while the settings panel is open; the first check after it closes
+  // asks for whatever is due by then.
+  private refreshDueTiles_() {
+    if (this.panelOpen_) {
+      return;
+    }
+    this.requestWeatherFor_(cardsDueForRefresh(this.cards_, Date.now()));
+  }
+
   private focusGear_() {
     this.shadowRoot!.querySelector<HTMLElement>('#chooseCities')?.focus();
   }
@@ -304,7 +355,7 @@ export class WeatherSectionElement extends I18nMixinLit
 
   // Sends one request per source for these cards, and notes on each card when
   // it was asked. A card keeps showing its weather while it waits.
-  private ask_(toAsk: Card[]) {
+  private requestWeatherFor_(toAsk: Card[]) {
     const requests = buildRequests(toAsk, this.providers);
     if (requests.length === 0) {
       return;
@@ -316,28 +367,28 @@ export class WeatherSectionElement extends I18nMixinLit
           {forceRefresh: false});
     }
     const now = Date.now();
-    this.now_ = now;
-    this.cards_ = markAsked(this.cards_, toAsk, now);
+    this.lastClockReading_ = now;
+    this.cards_ = recordAskedTime(this.cards_, toAsk, now);
     // Nothing extra shows at first. The tiles are drawn again when the wait
     // has lasted long enough for "Updating…", and again for "No response".
-    this.redrawAfter_(now, UPDATING_MARK_AFTER_MS);
-    this.redrawAfter_(now, NO_RESPONSE_AFTER_MS);
+    this.redrawAfterWait_(now, SHOW_UPDATING_AFTER_WAITING_MS);
+    this.redrawAfterWait_(now, SHOW_NO_RESPONSE_AFTER_WAITING_MS);
   }
 
-  private redrawAfter_(askedAt: number, wait: number) {
+  private redrawAfterWait_(waitingSince: number, wait: number) {
     const timer = setTimeout(() => {
-      this.waitTimers_.delete(timer);
+      this.redrawTimers_.delete(timer);
       // A timer may run a moment early by the page's clock. The wait is over
       // all the same.
-      this.setClock_(Math.max(Date.now(), askedAt + wait));
+      this.setClock_(Math.max(Date.now(), waitingSince + wait));
     }, wait);
-    this.waitTimers_.add(timer);
+    this.redrawTimers_.add(timer);
   }
 
   // Moves the page's clock on, and says aloud what that changes on a tile.
   private setClock_(now: number) {
-    const before = this.now_;
-    this.now_ = now;
+    const before = this.lastClockReading_;
+    this.lastClockReading_ = now;
     this.announceChanges_(this.cards_, before, this.cards_, now);
   }
 
@@ -345,10 +396,10 @@ export class WeatherSectionElement extends I18nMixinLit
   // ignored.
   private onWeatherResults_(groups: WeatherResultGroup[]) {
     const before = this.cards_;
-    const beforeNow = this.now_;
+    const beforeNow = this.lastClockReading_;
     const now = Date.now();
-    this.cards_ = applyResults(this.cards_, groups, now);
-    this.now_ = now;
+    this.cards_ = applyWeatherAnswers(this.cards_, groups, now);
+    this.lastClockReading_ = now;
     this.announceChanges_(before, beforeNow, this.cards_, now);
   }
 
@@ -418,24 +469,24 @@ export class WeatherSectionElement extends I18nMixinLit
         card => card.supported ? picks.has(keyOf(card)) : !this.picksCleared_);
     for (const provider of this.providers) {
       for (const city of provider.cities) {
-        if (picks.has(cityKey(provider.id, city.id))) {
+        if (picks.has(providerAndCityKey(provider.id, city.id))) {
           // Adds nothing when the card is already there.
           cards = addCard(cards, provider, city);
         }
       }
     }
     this.cards_ = cards;
-    this.now_ = Date.now();
+    this.lastClockReading_ = Date.now();
     this.panelOpen_ = false;
     this.picks_ = null;
     this.save_();
-    this.ask_(allNormalCards(this.cards_));
+    this.requestWeatherFor_(allSupportedCards(this.cards_));
   }
 
   // A tick in the panel, or a tick taken away. It changes the picks only.
   protected onCityToggled_(e: CustomEvent<CityToggledDetail>) {
     e.stopPropagation();
-    const key = cityKey(e.detail.providerId, e.detail.cityId);
+    const key = providerAndCityKey(e.detail.providerId, e.detail.cityId);
     // A new Set each time so Lit sees the change (it compares by reference).
     const picks = new Set(this.picks_);
     if (!picks.delete(key)) {
@@ -457,8 +508,8 @@ export class WeatherSectionElement extends I18nMixinLit
     e.stopPropagation();
     const {providerId, cityId} = e.detail;
     const before = sortCards(this.cards_);
-    const place =
-        before.findIndex(card => keyOf(card) === cityKey(providerId, cityId));
+    const place = before.findIndex(
+        card => keyOf(card) === providerAndCityKey(providerId, cityId));
     const removed = before[place];
     this.cards_ = removeCard(this.cards_, providerId, cityId);
     if (removed) {
@@ -493,8 +544,8 @@ export class WeatherSectionElement extends I18nMixinLit
       return html`
         <div class="group ${shared ? 'shared' : ''} ${bar}">
           ${group.map(card => html`
-            <weather-city-card data-key="${keyOf(card)}"
-                .card=${card} .now=${this.now_}></weather-city-card>`)}
+            <weather-city-card data-key="${keyOf(card)}" .card=${card}
+                .clockReading=${this.lastClockReading_}></weather-city-card>`)}
         </div>`;
     });
   }
