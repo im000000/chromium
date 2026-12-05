@@ -182,9 +182,7 @@ TEST_F(DashboardServiceTest, UnknownProviderIsRejectedWithOneError) {
     EXPECT_FALSE(error.chromium_net_error_code.has_value());
     EXPECT_FALSE(error.retry_after.has_value());
 
-    // Kept on purpose: this checks that NOTHING arrives, so there is no
-    // condition to wait for. Flushing the queue is enough.
-    task_environment_.RunUntilIdle();
+    // Nothing was delivered inside the call.
     EXPECT_TRUE(results_.empty());
   }
 

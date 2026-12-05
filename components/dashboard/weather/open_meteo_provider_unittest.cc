@@ -343,7 +343,7 @@ void InitMojoOnce() {
 //   location_lists_   three ready-made lists (7, 5 and 3 locations)
 //   provider_         the provider under test (built by MakeProvider)
 //   ResultCollector() the calling card to hand to Fetch(); fills results_
-//   WaitForResults(n) / RunUntilIdle()
+//   WaitForResults(n)
 // A derived fixture decides how the provider reaches the "network".
 // ---------------------------------------------------------------------------
 class OpenMeteoTestBase : public testing::Test {
@@ -392,10 +392,6 @@ class OpenMeteoTestBase : public testing::Test {
     run_loop.Run();
     wanted_results_ = 0;
   }
-
-  // Lets everything already queued run, so a test can check that NO extra
-  // result shows up after the expected ones.
-  void RunUntilIdle() { task_environment_.RunUntilIdle(); }
 
   // task_environment_ must stay the first member: the others need its loops.
   base::test::TaskEnvironment task_environment_{
@@ -536,7 +532,7 @@ class OpenMeteoProviderTest : public OpenMeteoTestBase {
 // Order inside a test:
 //   1. MakeProvider(...),
 //   2. provider_->Fetch(location_lists_[0], {}, ResultCollector()),
-//   3. WaitForRequests(n) (or RunUntilIdle()), then look at RequestedUrls(),
+//   3. WaitForRequests(n), then look at RequestedUrls(),
 //   4. optionally ReplyToRequest(i, body) and WaitForResults(n).
 // ---------------------------------------------------------------------------
 class OpenMeteoRequestTest : public OpenMeteoTestBase {
@@ -854,16 +850,10 @@ TEST_F(OpenMeteoRequestTest, EmptyLocationListDoesNothing) {
   // Act: an empty list of locations.
   std::vector<WeatherLocation> locations;
   provider.Fetch(locations, FetchOptions{}, ResultCollector());
-  // Kept on purpose: this test asserts that NOTHING happens, so there is no
-  // request or result to wait for. RunUntilIdle() only flushes whatever is
-  // already queued, which is all that is needed with no server involved. The
-  // presubmit flags RunUntilIdle() as a warning; this is the one place it is
-  // deliberate.
-  RunUntilIdle();
 
-  // Assert: RequestedUrls() holds every URL the provider sent, in order.
-  auto requests = RequestedUrls();
-  EXPECT_EQ(0u, requests.size());
+  // Assert: the fake network holds no request. NumPending() first lets
+  // everything already queued run, so a request on its way would be counted.
+  EXPECT_EQ(0, loader_factory_.NumPending());
 }
 
 // on_location_result is never called from inside Fetch(); results arrive only

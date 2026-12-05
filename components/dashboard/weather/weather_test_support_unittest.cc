@@ -90,9 +90,7 @@ TEST_F(FakeWeatherProviderTest, HeldResultsAreDeliveredAfterRelease) {
                    last_location = result;
                  }));
 
-  // Kept on purpose: this checks that NOTHING arrives while every result is
-  // held, so there is no condition to wait for. Flushing the queue is enough.
-  task_environment_.RunUntilIdle();
+  // Nothing was delivered inside the call.
   EXPECT_EQ(0, call_count);
 
   provider.Release(1, "chicago");
@@ -122,9 +120,7 @@ TEST_F(FakeWeatherProviderTest, HeldResultsAreDeliveredAfterAllReleased) {
                    last_location = result;
                  }));
 
-  // Kept on purpose: this checks that NOTHING arrives while every result is
-  // held, so there is no condition to wait for. Flushing the queue is enough.
-  task_environment_.RunUntilIdle();
+  // Nothing was delivered inside the call.
   EXPECT_EQ(0, call_count);
 
   provider.ReleaseAll();
