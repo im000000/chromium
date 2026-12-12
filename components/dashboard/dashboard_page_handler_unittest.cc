@@ -11,11 +11,17 @@
 #include <vector>
 
 #include "base/check.h"
+#include "base/files/file_path.h"
+#include "base/files/scoped_temp_dir.h"
 #include "base/i18n/time_formatting.h"
 #include "base/memory/raw_ptr.h"
 #include "base/notreached.h"
+#include "base/run_loop.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool/thread_pool_instance.h"
 #include "base/test/bind.h"
 #include "base/test/task_environment.h"
+#include "base/test/test_future.h"
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "components/dashboard/dashboard_service.h"
@@ -26,6 +32,9 @@
 #include "components/dashboard/weather/weather_types.h"
 #include "components/dashboard/weather_mojom_conversions.h"
 #include "components/dashboard/weather_result_batcher.h"
+#include "components/storage_monitor/storage_info.h"
+#include "components/storage_monitor/storage_monitor.h"
+#include "components/storage_monitor/test_storage_monitor.h"
 #include "components/sync_preferences/testing_pref_service_syncable.h"
 #include "mojo/core/embedder/embedder.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
@@ -55,6 +64,27 @@ const ProviderInfo& Row(std::string_view provider_id) {
     }
   }
   NOTREACHED();
+}
+
+// Starts Mojo for this test program, once. Every fixture in this file calls it
+// from SetUpTestSuite(); a second mojo::core::Init() in one process is not
+// allowed.
+//
+// How "once" works, step by step:
+//  - `[] { ...; return true; }` is a small unnamed function (a lambda), and
+//    the `()` after it calls it right away. It starts Mojo and returns true.
+//  - `static` on a local variable means: build it the FIRST time this line
+//    runs, keep it until the program ends, and skip the line every later time.
+//    So the lambda, and with it Init(), runs only on the first call.
+//  - The compiler adds a hidden "already built?" flag for this (the same job a
+//    hand-written `bool g_mojo_initialized` would do), and C++ guarantees the
+//    first-time setup is safe even if two threads arrive at once.
+// `kDone` itself is never read; it exists only to hold the "run once" line.
+void InitMojoOnce() {
+  [[maybe_unused]] static const bool kDone = [] {
+    mojo::core::Init();
+    return true;
+  }();
 }
 
 }  // namespace
@@ -87,6 +117,17 @@ class FakePage : public mojom::Page {
 
 class DashboardPageHandlerTest : public testing::Test {
  public:
+  // The threading mode is a parameter so a derived fixture can ask for a real
+  // thread pool. The default, MAIN_THREAD_ONLY, is exactly what the old
+  // SingleThreadTaskEnvironment was: Chrome defines that class as a
+  // TaskEnvironment with this one mode (base/test/task_environment.h:552-560).
+  // So the tests below that use this fixture run as before.
+  explicit DashboardPageHandlerTest(
+      base::test::TaskEnvironment::ThreadingMode threading_mode =
+          base::test::TaskEnvironment::ThreadingMode::MAIN_THREAD_ONLY)
+      : task_environment_(threading_mode,
+                          base::test::TaskEnvironment::TimeSource::MOCK_TIME) {}
+
   // WHY mojo::core::Init() here:
   // In production Chrome, the Mojo runtime is initialized at process startup
   // automatically. A standalone test binary is not Chrome — nothing initializes
@@ -95,7 +136,7 @@ class DashboardPageHandlerTest : public testing::Test {
   // SetUpTestSuite() is a static gtest hook that runs ONCE before all tests in
   // this class (unlike SetUp() which runs before each individual test). Calling
   // Init() more than once crashes, so SetUpTestSuite is the right place.
-  static void SetUpTestSuite() { mojo::core::Init(); }
+  static void SetUpTestSuite() { InitMojoOnce(); }
 
   void SetUp() override {
     service_ = std::make_unique<DashboardService>(DashboardServiceParams{
@@ -135,11 +176,13 @@ class DashboardPageHandlerTest : public testing::Test {
   // mojo::Remote::Bind() requires a sequenced task runner to already exist.
   // Mojo uses it to post messages. Without one, Bind() crashes with
   // "HasCurrentDefault() failed — this caller requires a sequenced context."
-  // SingleThreadTaskEnvironment sets up a fake message loop for the test.
+  // The task environment sets up a fake message loop for the test.
   // C++ constructs members top-to-bottom, so task_environment_ must be declared
   // before handler_remote_ to ensure the task runner exists when Bind() runs.
-  base::test::SingleThreadTaskEnvironment task_environment_{
-      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
+  // Built in the constructor above, with the mode the fixture asked for. It is
+  // a member of the base class so it is built first and destroyed last, also
+  // for a derived fixture: everything below needs it to exist.
+  base::test::TaskEnvironment task_environment_;
   FakePage fake_page_;
   base::FilePath profile_path_ = base::FilePath("/fake/profile/path");
   mojo::Remote<mojom::PageHandler> handler_remote_;
@@ -150,6 +193,67 @@ class DashboardPageHandlerTest : public testing::Test {
   // keeps a raw pointer to these prefs.
   sync_preferences::TestingPrefServiceSyncable local_state_;
   std::unique_ptr<DashboardPageHandler> handler_;
+};
+
+// For the disk tests: the same handler setup, plus a real thread pool (the
+// disk read is posted to it) and a ready disk lister stand-in.
+class DashboardPageHandlerDisksTest : public DashboardPageHandlerTest {
+ public:
+  // Asks the base for a real thread pool. The mode has to be passed up here:
+  // the base builds task_environment_ before this class's own code runs.
+  DashboardPageHandlerDisksTest()
+      : DashboardPageHandlerTest(
+            base::test::TaskEnvironment::ThreadingMode::MULTIPLE_THREADS) {}
+
+  void SetUp() override {
+    // A profile folder that is absolute on every OS. The base fixture's
+    // "/fake/profile/path" is not absolute on Windows (no drive letter), and
+    // the lister stand-in answers "not found" for a path that is not absolute.
+    ASSERT_TRUE(temp_dir_.CreateUniqueTempDir());
+
+    // ORDER MATTERS: set the path BEFORE the base SetUp(). The base SetUp()
+    // builds the handler, and the handler keeps its own COPY of the path. A
+    // change made after that would reach only this fixture's variable, not
+    // the handler's copy, and the two would disagree.
+    profile_path_ = temp_dir_.GetPath();
+
+    // A ready lister with no disks; each test attaches the disks it needs.
+    // CreateAndInstall() returns the stand-in; keep it to reach receiver(),
+    // which the stand-in makes public (the real lister keeps it protected).
+    monitor_ = storage_monitor::TestStorageMonitor::CreateAndInstall();
+    ASSERT_TRUE(monitor_);
+
+    DashboardPageHandlerTest::SetUp();
+  }
+
+  // Removes the lister. Safe before the handler is destroyed: the handler
+  // keeps no pointer to it and asks StorageMonitor::GetInstance() each time.
+  // `monitor_` is cleared first so it never points at a deleted object.
+  void TearDown() override {
+    monitor_ = nullptr;
+    storage_monitor::StorageMonitor::Destroy();
+  }
+
+ protected:
+  // The id the lister stand-in gives the disk that holds `path`. Its rule
+  // (test_storage_monitor.cc:83-105): a fixed disk whose id is built from the
+  // path itself. So a disk attached with this id for the profile folder is
+  // "the disk the profile is on", as far as the stand-in is concerned.
+  static std::string IdOfDiskHolding(const base::FilePath& path) {
+    return storage_monitor::StorageInfo::MakeDeviceId(
+        storage_monitor::StorageInfo::FIXED_MASS_STORAGE, path.AsUTF8Unsafe());
+  }
+
+  // Adds one disk to the lister, the way the real lister does when it finds
+  // a mount. Only the id and the location matter to these tests.
+  void AttachDisk(const std::string& id, const base::FilePath& location) {
+    monitor_->receiver()->ProcessAttach(storage_monitor::StorageInfo(
+        id, location.value(), /*label=*/u"", /*vendor=*/u"", /*model=*/u"",
+        /*size_in_bytes=*/0));
+  }
+
+  base::ScopedTempDir temp_dir_;
+  raw_ptr<storage_monitor::TestStorageMonitor> monitor_ = nullptr;
 };
 
 // Tests call handler_ methods directly as regular C++ — no Mojo pipe needed.
@@ -450,17 +554,71 @@ TEST_F(DashboardPageHandlerTest, ResultAfterTheHandlerIsGoneIsDropped) {
   EXPECT_TRUE(fake_page_.GetWeatherResults().empty());
 }
 
-TEST_F(DashboardPageHandlerTest, GetDisksRepliesWithTheProfileDiskMarked) {
-  GTEST_SKIP() << "Not implemented";
-  EXPECT_TRUE(false)
-      << "Stub reached: implement this test or restore the skip.";
+// The reply marks the disk that holds the profile folder, and only that one.
+TEST_F(DashboardPageHandlerDisksTest, GetDisksRepliesWithTheProfileDiskMarked) {
+  // Two disks. One has the id the stand-in gives the profile folder's disk;
+  // the other does not. TWO, not one: the old bug marked every disk, and with
+  // one matching disk that bug would pass too. The unmarked second disk is what
+  // tells "mark the right one" apart from "mark them all".
+  const std::string profile_disk_id = IdOfDiskHolding(profile_path_);
+  const std::string other_disk_id = storage_monitor::StorageInfo::MakeDeviceId(
+      storage_monitor::StorageInfo::FIXED_MASS_STORAGE, "other_disk");
+  AttachDisk(profile_disk_id, profile_path_);
+  AttachDisk(other_disk_id, temp_dir_.GetPath().AppendASCII("other_disk"));
+
+  // Call the handler directly, as the other handler tests do (no Mojo pipe).
+  // The reply comes back later on this thread, after the disk read on the
+  // pool; Get() runs this thread's tasks until it has arrived.
+  base::test::TestFuture<std::vector<mojom::DiskInfoPtr>> future;
+  handler_->GetDisks(future.GetCallback());
+  const std::vector<mojom::DiskInfoPtr>& disks = future.Get();
+
+  // Find rows by id, never by position: the lister lists disks in id order,
+  // not in the order they were attached.
+  ASSERT_EQ(disks.size(), 2u);
+  for (const mojom::DiskInfoPtr& disk : disks) {
+    EXPECT_EQ(disk->is_profile_disk, disk->id == profile_disk_id)
+        << "disk " << disk->id;
+  }
 }
 
+// Closing the tab while the disk read is under way is safe: the reply is
+// dropped, not delivered to a destroyed handler.
+TEST_F(DashboardPageHandlerDisksTest, ReplyAfterTheHandlerIsGoneIsDropped) {
+  // One disk, so there is a real read on the pool to be "mid-read" of.
+  AttachDisk(IdOfDiskHolding(profile_path_), profile_path_);
 
-TEST_F(DashboardPageHandlerTest, ReplyAfterTheHandlerIsGoneIsDropped) {
-  GTEST_SKIP() << "Not implemented";
-  EXPECT_TRUE(false)
-      << "Stub reached: implement this test or restore the skip.";
+  // Starts the read on the pool. The reply (OnGotDisks) is bound to the
+  // handler's WEAK pointer, not to the bare `this`.
+  base::test::TestFuture<std::vector<mojom::DiskInfoPtr>> future;
+  handler_->GetDisks(future.GetCallback());
+
+  // The tab closes mid-read. Destroying the handler destroys its
+  // WeakPtrFactory, so every weak pointer it handed out becomes null.
+  handler_.reset();
+
+  // Now make sure the reply has come back AND been handled, so that "not
+  // answered" below is a real result and not just "not yet". Two steps:
+  //
+  // 1. Wait for the pool to finish. When FlushForTesting() returns, the read
+  //    is done and its reply has been POSTED to this (main) thread's queue,
+  //    but not yet run.
+  base::ThreadPoolInstance::Get()->FlushForTesting();
+
+  // 2. Put a marker task BEHIND the reply and run this thread's queue until
+  //    the marker runs. The queue is first-in, first-out, so the reply runs
+  //    first: BindOnce sees the null weak pointer and skips OnGotDisks, and
+  //    the page's callback is dropped unrun. Then the marker quits the loop.
+  //    (No RunUntilIdle: that waits for every task in the process, not only
+  //    ours.)
+  base::RunLoop run_loop;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, run_loop.QuitClosure());
+  run_loop.Run();
+
+  // Reaching this line without a crash is half the check; the other half is
+  // that nothing was delivered.
+  EXPECT_FALSE(future.IsReady());
 }
 
 }  // namespace dashboard

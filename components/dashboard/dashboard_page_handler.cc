@@ -15,6 +15,7 @@
 #include "build/build_config.h"
 #include "components/dashboard/dashboard_prefs.h"
 #include "components/dashboard/dashboard_service.h"
+#include "components/dashboard/disk_mojom_conversions.h"
 #include "components/dashboard/disk_space.h"
 #include "components/dashboard/weather/weather_config.h"
 #include "components/dashboard/weather_mojom_conversions.h"
@@ -189,6 +190,24 @@ void DashboardPageHandler::GetDisks(GetDisksCallback callback) {
 }
 
 void DashboardPageHandler::OnGotDisks(GetDisksCallback callback,
-                                      std::vector<DiskInfo> disks) {}
+                                      std::vector<DiskInfo> disks) {
+  storage_monitor::StorageInfo profile_disk;
+  bool found_profile_disk = false;
+  auto* monitor = storage_monitor::StorageMonitor::GetInstance();
+  if (monitor) {
+    found_profile_disk =
+        monitor->GetStorageInfoForPath(profile_path_, &profile_disk);
+  }
+  std::vector<mojom::DiskInfoPtr> mojom_disks;
+  mojom_disks.reserve(disks.size());
+
+  for (auto& disk : disks) {
+    if (found_profile_disk && disk.id == profile_disk.device_id()) {
+      disk.is_profile_disk = true;
+    }
+    mojom_disks.push_back(dashboard::ToMojom(disk));
+  }
+  std::move(callback).Run(std::move(mojom_disks));
+}
 
 }  // namespace dashboard

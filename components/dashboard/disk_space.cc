@@ -19,7 +19,6 @@ std::vector<DiskInfo> GetDiskInfo(
   std::vector<DiskInfo> results;
   results.reserve(storage_list.size());
 
-  storage_monitor::StorageInfo storage_info;
   for (const auto& storage : storage_list) {
     DiskInfo info;
     info.id = storage.device_id();
@@ -29,11 +28,6 @@ std::vector<DiskInfo> GetDiskInfo(
     info.model = base::UTF16ToUTF8(storage.model_name());
     info.is_removable = storage.IsRemovableDevice(storage.device_id());
     info.is_profile_disk = false;
-    if (storage_monitor::StorageMonitor::GetInstance()) {
-      info.is_profile_disk =
-          storage_monitor::StorageMonitor::GetInstance()->GetStorageInfoForPath(
-              info.location, &storage_info);
-    }
     info.space = base::SysInfo::AmountOfDiskSpace(info.location);
     results.emplace_back(std::move(info));
   }
