@@ -90,7 +90,7 @@ class GetDisksTest : public testing::Test {
 };
 
 // The answer comes later, once, on the calling sequence.
-TEST_F(GetDisksTest, AnswersLaterExactlyOnceOnTheCallingSequence) {
+TEST_F(GetDisksTest, GetDisksRepliesLaterOnTheCallingThread) {
   // A lister that is already ready. This is the risky case: EnsureInitialized
   // runs our step inside the GetDisks call, so a reply run directly (instead of
   // through the pool) would arrive before GetDisks returns. No disks are
@@ -117,7 +117,7 @@ TEST_F(GetDisksTest, AnswersLaterExactlyOnceOnTheCallingSequence) {
 }
 
 // The disk read runs off the calling thread.
-TEST_F(GetDisksTest, ReadsWhileBlockingIsForbiddenOnTheCaller) {
+TEST_F(GetDisksTest, GetDisksDoesNotBlockTheCallingThread) {
   // A real folder, so the read has something to measure. Made here, while
   // blocking is still allowed: creating a folder is itself a blocking call.
   // Declared first so it is destroyed last: deleting the folder also blocks,
@@ -156,7 +156,7 @@ TEST_F(GetDisksTest, ReadsWhileBlockingIsForbiddenOnTheCaller) {
 }
 
 // No lister at all still answers.
-TEST_F(GetDisksTest, NoListerAnswersWithAnEmptyList) {
+TEST_F(GetDisksTest, GetDisksWithNoListerRepliesWithAnEmptyList) {
   // No lister is installed. The answer is still posted to the pool, so the
   // callback is still called later, on the calling sequence.
   // Make sure no lister is installed: GetInstance() returns null when none is.
@@ -186,7 +186,7 @@ TEST_F(GetDisksTest, NoListerAnswersWithAnEmptyList) {
 }
 
 // The list is taken only when the lister is ready.
-TEST_F(GetDisksTest, WaitsForTheListerBeforeListing) {
+TEST_F(GetDisksTest, GetDisksWaitsForTheListerToBeReady) {
   // A lister that exists but is NOT ready. Both TestStorageMonitor factories
   // mark it ready before returning, so build one and install it ourselves.
   // Keep a raw pointer: ownership moves into the singleton on the next line.

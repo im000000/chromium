@@ -584,7 +584,8 @@ TEST_F(DashboardPageHandlerDisksTest, GetDisksRepliesWithTheProfileDiskMarked) {
 
 // Closing the tab while the disk read is under way is safe: the reply is
 // dropped, not delivered to a destroyed handler.
-TEST_F(DashboardPageHandlerDisksTest, ReplyAfterTheHandlerIsGoneIsDropped) {
+TEST_F(DashboardPageHandlerDisksTest,
+       GetDisksReplyIsDroppedWhenTheHandlerIsGone) {
   // One disk, so there is a real read on the pool to be "mid-read" of.
   AttachDisk(IdOfDiskHolding(profile_path_), profile_path_);
 
