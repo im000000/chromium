@@ -1,0 +1,30 @@
+{
+  "extends": "../../../../tools/typescript/tsconfig_base_lit.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "paths": {
+      "//resources/lit/v3_0/lit.rollup.js": [
+        "../../../../third_party/lit/v3_0/lit.d.ts"
+      ],
+      "chrome://resources/lit/v3_0/lit.rollup.js": [
+        "../../../../third_party/lit/v3_0/lit.d.ts"
+      ],
+      "//resources/js/*": [
+        "../../../../ui/webui/resources/tsc/js/*"
+      ],
+      "chrome://resources/js/*": [
+        "../../../../ui/webui/resources/tsc/js/*"
+      ],
+      "//resources/mojo/*": [
+        "../../../../ui/webui/resources/tsc/mojo/*"
+      ],
+      "chrome://resources/mojo/*": [
+        "../../../../ui/webui/resources/tsc/mojo/*"
+      ]
+    }
+  },
+  "files": [
+    "browser_proxy.ts",
+    "dashboard.ts"
+  ]
+}

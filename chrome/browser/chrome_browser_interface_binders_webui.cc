@@ -126,6 +126,11 @@
 #include "chrome/browser/ui/webui/skills/skills_ui.h"
 #endif
 
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+#include "components/dashboard/dashboard_ui_controller.h"
+#include "components/dashboard/mojom/dashboard.mojom.h"
+#endif
+
 namespace chrome::internal {
 
 using content::RegisterWebUIControllerInterfaceBinder;
@@ -476,6 +481,10 @@ void PopulateChromeWebUIFrameBinders(
                                          skills::SkillsUI>(map);
 #endif
 
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+  RegisterWebUIControllerInterfaceBinder<dashboard::mojom::PageHandlerFactory,
+                                         dashboard::DashboardUIController>(map);
+#endif
   // When possible, please one one of the Parts functions above and avoid making
   // this function longer.
 }

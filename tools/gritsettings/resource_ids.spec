@@ -1268,6 +1268,9 @@
   "components/components_variant_public_strings.grd": {
     "messages": [7090],
   },
+  "components/dashboard/dashboard_resources.grd": {
+    "includes": [7095],
+  },
   "components/embedder_support/android/java/strings/web_contents_delegate_android_strings.grd": {
     "messages": [7100],
   },
@@ -1277,6 +1280,7 @@
   "components/headless/command_handler/headless_command.grd": {
     "includes": [7120],
   },
+
   # metrics/internal/server_urls.grd and metrics/server_urls.grd must share the
   # same id because they define the same strings, but only one of them is built
   # depending on whether src_internal is available.

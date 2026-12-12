@@ -293,6 +293,7 @@
       <part file="components_settings_strings.grdp" />
       <part file="compose_strings.grdp" />
       <part file="crash_strings.grdp" />
+      <part file="dashboard_strings.grdp" />
       <part file="dialog_strings.grdp" />
       <part file="enterprise_strings.grdp" />
       <part file="error_page_strings.grdp" />

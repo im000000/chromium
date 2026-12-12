@@ -1,0 +1,31 @@
+include_rules = [
+  "+components/keyed_service",
+  "+components/pref_registry",
+  "+components/prefs",
+  "+components/strings",
+  "+components/user_prefs",
+  "+components/storage_monitor",
+  "+components/version_info",
+  "+content/public/browser",
+  "+content/public/common",
+  "+content/public/test",
+  "+mojo/public",
+  "+net/base",
+  "+net/http",
+  "+net/traffic_annotation",
+  "+services/network/public/cpp",
+  "+services/network/public/mojom",
+  "+services/network/test",
+  "+ui/webui",
+]
+
+specific_include_rules = {
+  # Test files may use Chrome test utilities and test-only support libraries.
+  r".*_unittest\.cc": [
+    "+chrome/test",
+    "+components/sync_preferences",
+    "+mojo/core/embedder",
+    "+net/test",
+    "+third_party/zlib/google",
+  ],
+}

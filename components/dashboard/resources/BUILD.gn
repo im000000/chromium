@@ -1,0 +1,120 @@
+import("//tools/grit/grit_rule.gni")
+import("//tools/typescript/webui_ts_library.gni")
+import("//ui/webui/resources/tools/build_webui.gni")
+import("//ui/webui/resources/tools/generate_grd.gni")
+
+copy("copy_src") {
+  sources = [
+    "webui/browser_proxy.ts",
+    "webui/dashboard.ts",
+    "webui/dashboard_nav.ts",
+    "webui/dashboard_test.ts",
+    "webui/more_facts_card.ts",
+    "webui/router.ts",
+    "webui/system_info_card.ts",
+    "webui/test_browser_proxy.ts",
+    "webui/this_device_section.ts",
+    "webui/weather_card_model.ts",
+    "webui/weather_card_model_test.ts",
+    "webui/weather_card_storage.ts",
+    "webui/weather_city_card.ts",
+    "webui/weather_city_panel.ts",
+    "webui/weather_icons.ts",
+    "webui/weather_section.ts",
+    "webui/weather_section_test.ts",
+  ]
+  outputs = [ "$target_gen_dir/webui/{{source_file_part}}" ]
+}
+
+copy("copy_mojo") {
+  deps = [ "//components/dashboard/mojom:mojo_bindings_ts__generator" ]
+  mojom_folder = "$root_gen_dir/components/dashboard/mojom"
+  sources = [ "$mojom_folder/dashboard.mojom-webui.ts" ]
+  outputs = [ "$target_gen_dir/webui/{{source_file_part}}" ]
+}
+
+webui_ts_library("build_ts_no_test") {
+  root_dir = "$target_gen_dir/webui"
+  out_dir = "$target_gen_dir/webui/tsc"
+  in_files = [
+    "browser_proxy.ts",
+    "dashboard.ts",
+    "dashboard_nav.ts",
+    "more_facts_card.ts",
+    "router.ts",
+    "system_info_card.ts",
+    "this_device_section.ts",
+    "weather_card_model.ts",
+    "weather_card_storage.ts",
+    "weather_city_card.ts",
+    "weather_city_panel.ts",
+    "weather_icons.ts",
+    "weather_section.ts",
+    "dashboard.mojom-webui.ts",
+  ]
+
+  deps = [
+    "//third_party/lit/v3_0:build_ts",
+    "//ui/webui/resources/cr_elements:build_ts",
+    "//ui/webui/resources/js:build_ts",
+    "//ui/webui/resources/mojo:build_ts",
+  ]
+  extra_deps = [
+    ":copy_mojo",
+    ":copy_src",
+  ]
+  tsconfig_base = "//tools/typescript/tsconfig_base_lit.json"
+  composite = true
+}
+
+webui_ts_library("build_ts") {
+  testonly = true
+  root_dir = "$target_gen_dir/webui"
+  out_dir = "$target_gen_dir/webui/tsc_test"
+  in_files = [
+    "dashboard_test.ts",
+    "test_browser_proxy.ts",
+    "weather_card_model_test.ts",
+    "weather_section_test.ts",
+  ]
+
+  deps = [
+    ":build_ts_no_test",
+    "//chrome/test/data/webui:build_ts",
+    "//third_party/lit/v3_0:build_ts",
+    "//ui/webui/resources/cr_elements:build_ts",
+    "//ui/webui/resources/js:build_ts",
+    "//ui/webui/resources/mojo:build_ts",
+  ]
+  extra_deps = [
+    ":copy_mojo",
+    ":copy_src",
+  ]
+  tsconfig_base = "//chrome/test/data/webui/tsconfig_base.json"
+  composite = true
+  path_mappings = [
+    "chrome://webui-test/*|" +
+        rebase_path("$root_gen_dir/chrome/test/data/webui/tsc/*",
+                    target_gen_dir),
+    "chrome://dashboard/*|" +
+        rebase_path("$target_gen_dir/webui/tsc/*", target_gen_dir),
+  ]
+
+  # No manifest_excludes needed any more — test target doesn't compile
+  # production files, so they're not in the manifest in the first place. Safe to
+  # delete the block.
+}
+
+generate_grd("build_grdp") {
+  testonly = true
+  grd_prefix = "webui_dashboard"
+  out_grd = "$target_gen_dir/resources.grdp"
+
+  deps = [ ":build_ts" ]
+  manifest_files =
+      filter_include(get_target_outputs(":build_ts"), [ "*_manifest.json" ])
+
+  # This prefix ensures the resource name is "dashboard/webui/..."
+  # instead of "../../..."
+  resource_path_prefix = "dashboard"
+}

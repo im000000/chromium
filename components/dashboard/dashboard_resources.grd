@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grit latest_public_release="0" current_release="1">
+  <outputs>
+    <!-- These are the files GRIT will generate -->
+    <output filename="grit/dashboard_resources.h" type="rc_header">
+      <emit emit_type='prepend'></emit>
+    </output>
+    <output filename="grit/dashboard_resources_map.cc" type="resource_file_map_source" />
+    <output filename="grit/dashboard_resources_map.h" type="resource_map_header" />
+
+    <!-- THE CRITICAL LINE: Creates the .pak bundle -->
+    <output filename="dashboard_resources.pak" type="data_package" />
+  </outputs>
+
+  <release seq="1">
+    <includes>
+      <!-- Every file the page loads has one entry here. A script that is
+           built but has no entry cannot be fetched, and the page does not
+           start. A new .ts file therefore goes in three places:
+             1. resources/BUILD.gn, copy_src
+             2. resources/BUILD.gn, build_ts_no_test in_files
+             3. here -->
+      <!-- resource_path sets the URL path the resource is served at -->
+      <include  name="IDR_DASHBOARD_DASHBOARD_HTML"
+                file="resources/webui/dashboard.html"
+                resource_path="dashboard.html"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_DASHBOARD_CSS"
+                file="resources/webui/dashboard.css"
+                resource_path="dashboard.css"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_DASHBOARD_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/dashboard.js"
+                resource_path="dashboard.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_DASHBOARD_NAV_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/dashboard_nav.js"
+                resource_path="dashboard_nav.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_THIS_DEVICE_SECTION_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/this_device_section.js"
+                resource_path="this_device_section.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_SYSTEM_INFO_CARD_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/system_info_card.js"
+                resource_path="system_info_card.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_MORE_FACTS_CARD_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/more_facts_card.js"
+                resource_path="more_facts_card.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_CARD_MODEL_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_card_model.js"
+                resource_path="weather_card_model.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_CARD_STORAGE_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_card_storage.js"
+                resource_path="weather_card_storage.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_CITY_CARD_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_city_card.js"
+                resource_path="weather_city_card.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_CITY_PANEL_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_city_panel.js"
+                resource_path="weather_city_panel.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_ICONS_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_icons.js"
+                resource_path="weather_icons.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_WEATHER_SECTION_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/weather_section.js"
+                resource_path="weather_section.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_ROUTER_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/router.js"
+                resource_path="router.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_BROWSER_PROXY_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/browser_proxy.js"
+                resource_path="browser_proxy.js"
+                use_base_dir="false"
+                type="BINDATA" />
+      <include  name="IDR_DASHBOARD_DASHBOARD_MOJOM_WEBUI_JS"
+                file="${root_gen_dir}/components/dashboard/resources/webui/tsc/dashboard.mojom-webui.js"
+                resource_path="dashboard.mojom-webui.js"
+                use_base_dir="false"
+                type="BINDATA" />
+    </includes>
+  </release>
+</grit>

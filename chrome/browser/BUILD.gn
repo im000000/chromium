@@ -3466,6 +3466,7 @@ source_set("browser") {
       "//chrome/browser/ui/webui/updater:mojo_bindings",
       "//chrome/browser/updates:impl",
       "//chrome/browser/updates:update_metrics",
+      "//components/dashboard",
       "//ui/views/window/vector_icons",
     ]
   }

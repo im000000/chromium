@@ -1,0 +1,180 @@
+// Copyright 2026 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+module dashboard.mojom;
+
+struct VersionInfo {
+  string version;
+  string build_date;
+  string channel;
+  string name;
+};
+
+// Enums — named constants
+enum Platform {
+  kLinux,
+  kWindows,
+  kMacOS,
+  kUnknown,
+};
+
+struct SystemInfo {
+  string os;
+  string architecture;
+  Platform platform;
+};
+
+struct DashboardPrefs {
+  bool show_system_info;
+  string last_visited;  // ISO 8601 format
+};
+
+struct City {
+  string id;
+  string display_name;
+  string state;
+  double latitude;
+  double longitude;
+};
+
+struct ProviderInfo {
+  string id;
+  string display_name;
+  string attribution_url;
+  int32 max_cities;
+  array<City> cities;
+};
+
+// Weather parameters
+struct FetchOptions {
+  bool force_refresh = false;  // Manual refresh: ignore any cached answer.
+};
+
+enum WeatherErrorCode {
+  kNetworkFailure,
+  kTimeout,
+  kServerError,
+  kRateLimited,
+  kClientError,
+  kTooLarge,
+  kBadResponse,
+  kNoCoverage,
+  kCancelled,
+  kUnknownProvider,
+};
+
+enum WeatherCondition {
+  kClear,
+  kPartlyCloudy,
+  kCloudy,
+  kFog,
+  kHaze,
+  kDrizzle,
+  kRain,
+  kSleet,
+  kSnow,
+  kThunderstorm,
+  kUnknown,
+};
+
+struct WeatherLocation {
+  string city_id;
+  double latitude = 0.0;
+  double longitude = 0.0;
+};
+
+struct WeatherReading {
+  double temperature_celsius;
+  WeatherCondition condition;
+  bool is_daytime;
+  double? wind_speed_kmh;
+};
+
+struct FetchedWeather {
+  WeatherReading reading;
+  string fetched_at;
+};
+
+struct WeatherError {
+  WeatherErrorCode code;
+  bool retryable;
+};
+
+union LocationOutcome {
+  FetchedWeather weather;
+  WeatherError error;
+};
+
+struct LocationResult {
+  string city_id;
+  LocationOutcome result;
+};
+
+struct WeatherResultGroup {
+  int32 request_id;
+  string provider_id;
+  array<LocationResult> results;
+};
+// Space on one disk, in bytes. Sent as one unit: both numbers or none.
+struct DiskSpaceInfo {
+  uint64 total_bytes;
+  uint64 available_bytes;  // what a normal user may still use
+};
+
+// One attached disk.
+struct DiskInfo {
+  string id;               // Chrome's key for the disk
+  string label;            // the user's name for the disk; may be empty
+  string location;         // the mount folder, UTF-8
+  string vendor;           // may be empty
+  string model;            // may be empty
+  bool is_removable;
+  bool is_profile_disk;    // this page's profile lives on this disk
+  DiskSpaceInfo? space;    // absent = unknown
+};
+
+// Interfaces — groups of methods
+
+// Factory bootstraps the connection (always needed for WebUI)
+interface PageHandlerFactory {
+  CreatePageHandler(
+      pending_remote<Page> page, pending_receiver<PageHandler> handler);
+};
+
+// JS calls these methods on C++
+interface PageHandler {
+  // Simple method with response (generates a Promise in JS)
+  GetVersion() => (VersionInfo info);
+
+  // Simple method with response (generates a Promise in JS)
+  GetSystemInfo() => (SystemInfo info);
+
+  // Query: read all dashboard prefs.
+  GetDashboardPrefs() => (DashboardPrefs prefs);
+
+  // Command: write the show_system_info pref
+  SetShowSystemInfo(bool show_system_info);
+
+  // Command: record the last visited time
+  RecordVisit();
+
+  // Query: read the list of weather providers and their cities.
+  GetWeatherConfig() => (array<ProviderInfo> providers);
+
+  // Command: ask for the weather of a list of places. No reply: the answers
+  // come back through Page.OnWeatherResults.
+  RequestWeather(int32 request_id,
+                 string provider_id,
+                 array<WeatherLocation> locations,
+                 FetchOptions options);
+
+  // Every attached disk, read when asked. One reply with the whole list.
+  GetDisks() => (array<DiskInfo> disks);
+};
+
+// C++ calls these methods on JS.
+interface Page {
+  // Push: weather answers, grouped by request. One call per batching window.
+  OnWeatherResults(array<WeatherResultGroup> groups);
+};

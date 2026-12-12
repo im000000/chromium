@@ -53,6 +53,7 @@ source_set("browser_tests") {
     "//components/browser_actuator/public",
     "//components/commerce/core:commerce_constants",
     "//components/contextual_tasks/public",
+    "//components/dashboard",
     "//components/metrics_services_manager",
     "//components/notebooks/public",
     "//components/omnibox/browser:test_support",
@@ -117,6 +118,7 @@ source_set("browser_tests") {
       "content_settings/content_settings_browsertest.cc",
       "context_hub/context_hub_browsertest.cc",
       "css/css_browsertest.cc",
+      "dashboard_browsertest.cc",
       "data_sharing/data_sharing_browsertest.cc",
       "device_log/device_log_ui_browsertest.cc",
       "downloads/downloads_browsertest.cc",
@@ -173,7 +175,9 @@ source_set("browser_tests") {
       "//chrome/browser/subscription_eligibility",
       "//chrome/browser/ui/tabs/organizer",
       "//chrome/browser/ui/webui/settings",
+      "//components/strings:components_strings",
       "//third_party/blink/public:buildflags",
+      "//ui/base",
     ]
 
     if (is_chrome_branded) {
@@ -371,6 +375,7 @@ source_set("browser_tests") {
     sources += [
       "app_home/app_home_browsertest.cc",
       "app_settings/app_settings_browsertest.cc",
+      "dashboard/dashboard_webui_browsertest.cc",
       "updater/updater_browsertest.cc",
       "whats_new/whats_new_browsertest.cc",
     ]
@@ -991,12 +996,14 @@ generate_grd("build_grd") {
       "app_settings:build_grdp",
       "updater:build_grdp",
       "whats_new:build_grdp",
+      "//components/dashboard/resources:build_grdp",
     ]
     grdp_files += [
       "$target_gen_dir/updater/resources.grdp",
       "$target_gen_dir/app_settings/resources.grdp",
       "$target_gen_dir/app_home/resources.grdp",
       "$target_gen_dir/whats_new/resources.grdp",
+      "$root_gen_dir/components/dashboard/resources/resources.grdp",
     ]
   }
 
