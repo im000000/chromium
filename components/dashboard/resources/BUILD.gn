@@ -6,10 +6,15 @@ import("//ui/webui/resources/tools/generate_grd.gni")
 copy("copy_src") {
   sources = [
     "webui/browser_proxy.ts",
+    "webui/card_packing.ts",
+    "webui/card_packing_test.ts",
     "webui/dashboard.ts",
     "webui/dashboard_nav.ts",
     "webui/dashboard_test.ts",
-    "webui/more_facts_card.ts",
+    "webui/disk_card.ts",
+    "webui/disk_card_model.ts",
+    "webui/disk_card_model_test.ts",
+    "webui/disk_card_storage.ts",
     "webui/router.ts",
     "webui/system_info_card.ts",
     "webui/test_browser_proxy.ts",
@@ -38,9 +43,12 @@ webui_ts_library("build_ts_no_test") {
   out_dir = "$target_gen_dir/webui/tsc"
   in_files = [
     "browser_proxy.ts",
+    "card_packing.ts",
     "dashboard.ts",
     "dashboard_nav.ts",
-    "more_facts_card.ts",
+    "disk_card.ts",
+    "disk_card_model.ts",
+    "disk_card_storage.ts",
     "router.ts",
     "system_info_card.ts",
     "this_device_section.ts",
@@ -72,7 +80,9 @@ webui_ts_library("build_ts") {
   root_dir = "$target_gen_dir/webui"
   out_dir = "$target_gen_dir/webui/tsc_test"
   in_files = [
+    "card_packing_test.ts",
     "dashboard_test.ts",
+    "disk_card_model_test.ts",
     "test_browser_proxy.ts",
     "weather_card_model_test.ts",
     "weather_section_test.ts",

@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 import {PageCallbackRouter, PageHandlerFactory, PageHandlerRemote} from './dashboard.mojom-webui.js';
-import type {DashboardPrefs, FetchOptions, ProviderInfo, SystemInfo, VersionInfo, WeatherLocation} from './dashboard.mojom-webui.js';
+import type {DashboardPrefs, DiskInfo, FetchOptions, ProviderInfo, SystemInfo, VersionInfo, WeatherLocation} from './dashboard.mojom-webui.js';
 
 export interface BrowserProxyInterface {
   getVersion(): Promise<VersionInfo>;
@@ -12,6 +12,10 @@ export interface BrowserProxyInterface {
   setShowSystemInfo(showSystemInfo: boolean): void;
   recordVisit(): void;
   getWeatherConfig(): Promise<ProviderInfo[]>;
+
+  // The machine's disks, one per mount point, read by the browser off the
+  // main thread. A disk whose numbers could not be read has `space: null`.
+  getDisks(): Promise<DiskInfo[]>;
 
   // Asks the browser for weather. There is no reply to this call: the answer
   // is pushed later through callbackRouter.onWeatherResults.
@@ -70,6 +74,11 @@ export class BrowserProxy implements BrowserProxyInterface {
     this.handler.requestWeather(requestId, providerId, locations, options);
   }
 
+  getDisks(): Promise<DiskInfo[]> {
+    return this.handler.getDisks().then(
+        (result: {disks: DiskInfo[]}) => result.disks);
+  }
+
   static getInstance(): BrowserProxyInterface {
     return proxyInstance || (proxyInstance = new BrowserProxy());
   }
@@ -100,6 +109,10 @@ export class BrowserProxy implements BrowserProxyInterface {
 
   static getWeatherConfig(): Promise<ProviderInfo[]> {
     return this.getInstance().getWeatherConfig();
+  }
+
+  static getDisks(): Promise<DiskInfo[]> {
+    return this.getInstance().getDisks();
   }
 }
 

@@ -14,8 +14,9 @@ import {CrLitElement, css, html, nothing} from '//resources/lit/v3_0/lit.rollup.
 import type {CSSResultGroup, PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
 
 import {BrowserProxy} from './browser_proxy.js';
-import type {ProviderInfo} from './dashboard.mojom-webui.js';
+import type {DiskInfo, ProviderInfo} from './dashboard.mojom-webui.js';
 import type {NavSection} from './dashboard_nav.js';
+import {SHOW_REFRESHING_AFTER_MS} from './disk_card_model.js';
 import {goToSection, onRouteChange, startRouter} from './router.js';
 
 /**
@@ -484,6 +485,10 @@ export class DashboardAppElement extends I18nMixinLit
       activeSection_: {type: String, state: true},
       drawerOpen_: {type: Boolean, state: true},
       weatherProviders_: {type: Array, state: true},
+      disks_: {type: Array, state: true},
+      waitingForDisks_: {type: Boolean, state: true},
+      disksFailed_: {type: Boolean, state: true},
+      disksSlow_: {type: Boolean, state: true},
     };
   }
 
@@ -499,6 +504,20 @@ export class DashboardAppElement extends I18nMixinLit
   // works out the ticked cities from them (Sprint 9).
   protected accessor weatherProviders_: ProviderInfo[] = [];
   private weatherConfigRequested_: boolean = false;
+
+  // The storage card's disks (Sprint 12): missing until the first answer; an
+  // empty list is an answer. The shell keeps them so leaving the section and
+  // coming back shows them again without a new call.
+  protected accessor disks_: DiskInfo[]|undefined = undefined;
+  // True while a getDisks call is out.
+  protected accessor waitingForDisks_: boolean = false;
+  // True when the last call was rejected; false when the next call goes out.
+  protected accessor disksFailed_: boolean = false;
+  // True once a call has been out for SHOW_REFRESHING_AFTER_MS, until its
+  // answer: the card's refresh spinner. No time limit.
+  protected accessor disksSlow_: boolean = false;
+  private disksSlowTimer_: number|null = null;
+  private disksRequested_: boolean = false;
 
   // Which section the URL says to show (kept in sync by router.ts). Defaults to
   // the first nav section until startRouter() reads the initial URL.
@@ -543,6 +562,7 @@ export class DashboardAppElement extends I18nMixinLit
       if (id === 'weather') {
         this.loadWeatherConfig_();
       }
+      this.loadDisksIfShown_();
     });
     startRouter();
 
@@ -565,6 +585,7 @@ export class DashboardAppElement extends I18nMixinLit
     this.lastVisited_ = prefs.lastVisited;
 
     this.showSystemInfo_ = prefs.showSystemInfo;
+    this.loadDisksIfShown_();
 
     // record visit so next time we visit we get last vsited value.
     BrowserProxy.recordVisit();
@@ -593,8 +614,53 @@ export class DashboardAppElement extends I18nMixinLit
         });
   }
 
+  // Asks for the disks the first time the storage card is shown: the section
+  // is "This device", the saved settings have arrived, and "Show system info"
+  // is on (F2). `showSystemInfo_` starts as true before the saved setting
+  // arrives, so `loading_` is checked first.
+  private loadDisksIfShown_(): void {
+    if (this.disksRequested_ || this.loading_ || !this.showSystemInfo_ ||
+        this.activeSection_ !== 'this-device') {
+      return;
+    }
+    this.disksRequested_ = true;
+    this.requestDisks_();
+  }
+
+  // Calls getDisks unless a call is out (F6, F7). Refresh and Retry run this.
+  // The old rows stay until the answer replaces them all at once. If the call
+  // is rejected, the old rows stay too, and the next showing or Refresh asks
+  // again.
+  protected requestDisks_(): void {
+    if (this.waitingForDisks_) {
+      return;
+    }
+    this.waitingForDisks_ = true;
+    this.disksFailed_ = false;
+    this.disksSlowTimer_ = setTimeout(() => {
+      this.disksSlow_ = true;
+    }, SHOW_REFRESHING_AFTER_MS);
+    const answered = () => {
+      clearTimeout(this.disksSlowTimer_!);
+      this.disksSlowTimer_ = null;
+      this.disksSlow_ = false;
+      this.waitingForDisks_ = false;
+    };
+    BrowserProxy.getDisks().then(
+        disks => {
+          answered();
+          this.disks_ = disks;
+        },
+        () => {
+          answered();
+          this.disksFailed_ = true;
+          this.disksRequested_ = this.disks_ !== undefined;
+        });
+  }
+
   protected toggleSystemInfo_(): void {
     this.showSystemInfo_ = !this.showSystemInfo_;
+    this.loadDisksIfShown_();
 
     BrowserProxy.setShowSystemInfo(this.showSystemInfo_);
   }
@@ -743,7 +809,12 @@ export class DashboardAppElement extends I18nMixinLit
             .status=${this.status_}
             .showSystemInfo=${this.showSystemInfo_}
             .loading=${this.loading_}
-            @toggle-system-info=${() => this.toggleSystemInfo_()}>
+            .disks=${this.disks_}
+            .waitingForDisks=${this.waitingForDisks_}
+            .disksFailed=${this.disksFailed_}
+            .disksSlow=${this.disksSlow_}
+            @toggle-system-info=${() => this.toggleSystemInfo_()}
+            @refresh-disks=${() => this.requestDisks_()}>
         </this-device-section>`;
     }
     if (this.activeSection_ === 'weather') {

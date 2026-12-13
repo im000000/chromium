@@ -15,7 +15,7 @@
 
 import type {BrowserProxyInterface} from 'chrome://dashboard/browser_proxy.js';
 import {PageCallbackRouter} from 'chrome://dashboard/dashboard.mojom-webui.js';
-import type {DashboardPrefs, FetchOptions, PageRemote, ProviderInfo, SystemInfo, VersionInfo, WeatherLocation, WeatherResultGroup} from 'chrome://dashboard/dashboard.mojom-webui.js';
+import type {DashboardPrefs, DiskInfo, FetchOptions, PageRemote, ProviderInfo, SystemInfo, VersionInfo, WeatherLocation, WeatherResultGroup} from 'chrome://dashboard/dashboard.mojom-webui.js';
 
 // One recorded requestWeather() call.
 export interface RequestWeatherCall {
@@ -89,6 +89,41 @@ export class TestBrowserProxy implements BrowserProxyInterface {
 
   resolveWeatherConfig(providers: ProviderInfo[]): void {
     this.weatherConfigResolve_(providers);
+  }
+
+  // Disks (Sprint 12). Each getDisks() call gets its own promise, kept in
+  // call order, so a test can answer a first load and then a refresh. The
+  // oldest unanswered call is the one resolveGetDisks() or rejectGetDisks()
+  // settles.
+  getDisksCalls: number = 0;
+  private pendingGetDisks_: Array<{
+    resolve: (disks: DiskInfo[]) => void,
+    reject: (reason: Error) => void,
+  }> = [];
+
+  getDisks(): Promise<DiskInfo[]> {
+    this.getDisksCalls++;
+    return new Promise((resolve, reject) => {
+      this.pendingGetDisks_.push({resolve, reject});
+    });
+  }
+
+  // Answers the oldest unanswered getDisks() call with `disks`.
+  resolveGetDisks(disks: DiskInfo[]): void {
+    this.takeOldestGetDisks_().resolve(disks);
+  }
+
+  // Fails the oldest unanswered getDisks() call, as a dropped pipe would.
+  rejectGetDisks(): void {
+    this.takeOldestGetDisks_().reject(new Error('getDisks rejected by test'));
+  }
+
+  private takeOldestGetDisks_() {
+    const call = this.pendingGetDisks_.shift();
+    if (!call) {
+      throw new Error('no getDisks() call is waiting for an answer');
+    }
+    return call;
   }
 
   // Weather requests and answers (Sprint 9).

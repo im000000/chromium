@@ -17,12 +17,17 @@
 
 // Bare side-effect imports register the card elements (DEC-23: rendered
 // directly, no registry). Bare so TSC can't tree-shake them away.
-import './more_facts_card.js';
+import './disk_card.js';
 import './system_info_card.js';
 
 import {I18nMixinLit} from '//resources/cr_elements/i18n_mixin_lit.js';
 import {CrLitElement, css, html} from '//resources/lit/v3_0/lit.rollup.js';
-import type {CSSResultGroup} from '//resources/lit/v3_0/lit.rollup.js';
+import type {CSSResultGroup, PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
+
+import type {CardPacking} from './card_packing.js';
+import {columnsThatFit, packCards} from './card_packing.js';
+import type {DiskInfo} from './dashboard.mojom-webui.js';
+import {diskCardSpan} from './disk_card_model.js';
 
 /**
  * Reserved section states (T6). A section is always in exactly one of these.
@@ -46,47 +51,33 @@ export class ThisDeviceSectionElement extends I18nMixinLit
         box-sizing: border-box;
       }
 
-      /* The host fills the content column of the shell's body grid. */
+      /* The host fills the content column of the shell's body grid, and no
+         more: the cards' area scrolls inside it, the page head stays. */
       :host {
         display: block;
+        height: 100%;
       }
 
       .main {
         position: relative;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
         padding: var(--dash-sys-space-5);
       }
       .content {
+        flex: 1;
+        min-height: 0;
         display: flex;
         flex-direction: column;
         gap: var(--dash-sys-space-4);
       }
-      /* Loading state: blur ONLY the content region; the shell (header/nav)
-         stays crisp. Interaction is blocked while busy. */
+      /* Loading state (the signed state 1, Sprint 12): no blur; each card
+         waits for its own data. The switch cannot be pressed before the
+         saved settings arrive. The status is for screen readers only. */
       .main.busy .content {
-        filter: blur(3px);
         pointer-events: none;
         user-select: none;
-      }
-      .loading-overlay {
-        position: absolute;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        background: color-mix(
-            in srgb, var(--dash-sys-surface-page) 55%, transparent);
-        z-index: 2;
-        /* Anti-flash: stay invisible for 150ms so a fast local Mojo call never
-           flashes a spinner; only slow loads ever reveal it. */
-        opacity: 0;
-        animation: overlay-in 0.2s ease 0.15s both;
-      }
-      .spinner {
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        border: 3px solid var(--dash-sys-border-hairline);
-        border-top-color: var(--dash-sys-accent);
-        animation: spin 0.8s linear infinite;
       }
       .sr-only {
         position: absolute;
@@ -98,27 +89,6 @@ export class ThisDeviceSectionElement extends I18nMixinLit
         clip: rect(0, 0, 0, 0);
         white-space: nowrap;
         border: 0;
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      @keyframes overlay-in {
-        to {
-          opacity: 1;
-        }
-      }
-      /* Respect reduced-motion: pulse instead of spin. */
-      @media (prefers-reduced-motion: reduce) {
-        .spinner {
-          animation: pulse 1.2s ease-in-out infinite;
-        }
-      }
-      @keyframes pulse {
-        50% {
-          opacity: 0.4;
-        }
       }
       .page-head {
         display: flex;
@@ -152,13 +122,39 @@ export class ThisDeviceSectionElement extends I18nMixinLit
         color: var(--dash-sys-text-dim);
       }
 
+      /* The width of every card (F23, changed 2026-12-13 on the user's word):
+         350 px, and it does not grow with the window; the space to the right
+         stays empty. To let the cards share that space later, set
+         --dash-card-max to 1fr: nothing else changes. */
+      /* The height of every card (F21): the common height, 216 px. It holds
+         the disk card with one disk, its column names and its key (205 px),
+         and the system card on two lines (206 px), with room for taller fonts
+         on Windows and Linux; a multiple of 8. It may go up later when a new
+         card needs more room, then for all cards. A card spans the whole
+         common heights its content needs, as packCards() decides. */
+      /* Where each card goes (card_packing.ts, the user's rules 2026-12-13):
+         the columns that fit, packed from the left; System in the top row;
+         Storage on an edge; the columns balanced, none more than one height
+         above the shortest. The packing sets --columns and each card's
+         grid-column and grid-row. The cards' area is the rest of the section
+         below the page head; past that, it scrolls. */
       .cards {
+        --dash-card-w: 350px;
+        --dash-card-max: var(--dash-card-w);
+        --dash-card-min-h: 216px;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(
+            var(--columns, 1),
+            minmax(min(var(--dash-card-w), 100%), var(--dash-card-max)));
+        grid-auto-rows: var(--dash-card-min-h);
+        align-content: start;
         gap: var(--dash-sys-space-4);
       }
       /* The individual card styles (.card, .card-h, .row, .soon-tag, .note)
-         moved to system_info_card.ts / more_facts_card.ts. The .cards grid
+         moved to the cards' own files (system_info_card.ts, disk_card.ts). The .cards grid
          above (the section owns the layout) and .hidden-note (a section state)
          stay here. */
       .hidden-note {
@@ -206,16 +202,6 @@ export class ThisDeviceSectionElement extends I18nMixinLit
         outline: 2px solid var(--dash-sys-accent);
         outline-offset: 2px;
       }
-
-      /* Content reflow (NOT the rail↔drawer breakpoint — that's the shell's
-         tier scale in dashboard.ts). This is a separate, smaller concern: once
-         the content pane itself gets narrow, the two card columns stack into
-         one. */
-      @media (max-width: 520px) {
-        .cards {
-          grid-template-columns: 1fr;
-        }
-      }
     `;
   }
 
@@ -227,6 +213,11 @@ export class ThisDeviceSectionElement extends I18nMixinLit
       status: {type: String},
       showSystemInfo: {type: Boolean},
       loading: {type: Boolean},
+      disks: {type: Array},
+      waitingForDisks: {type: Boolean},
+      disksFailed: {type: Boolean},
+      disksSlow: {type: Boolean},
+      packing_: {type: Object, state: true},
     };
   }
 
@@ -237,6 +228,81 @@ export class ThisDeviceSectionElement extends I18nMixinLit
   accessor status: string = '';
   accessor showSystemInfo: boolean = true;
   accessor loading: boolean = true;
+  // The storage card's data, kept by the shell and passed straight on.
+  accessor disks: DiskInfo[]|undefined = undefined;
+  accessor waitingForDisks: boolean = false;
+  accessor disksFailed: boolean = false;
+  accessor disksSlow: boolean = false;
+  // Where the cards go (card_packing.ts), and the content height the disk
+  // card last reported.
+  protected accessor packing_: CardPacking|null = null;
+  private diskContentPx_: number = 0;
+  // The section's size: its width sets the columns. Not the window's: the
+  // rail and the padding take their share first.
+  private readonly resizeObserver_ = new ResizeObserver(() => this.pack_());
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.resizeObserver_.observe(this);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.resizeObserver_.disconnect();
+  }
+
+  private onDiskCardContent_(e: CustomEvent<number>): void {
+    this.diskContentPx_ = e.detail;
+    this.pack_();
+  }
+
+  // Packs the cards: System one common height, the disk card the fewest that
+  // hold its content (F21). Sets the state only on a change, so a layout pass
+  // never starts another.
+  private pack_(): void {
+    const cards = this.shadowRoot!.querySelector<HTMLElement>('.cards');
+    if (!cards) {
+      return;
+    }
+    const style = getComputedStyle(cards);
+    const cardPx = parseFloat(style.getPropertyValue('--dash-card-w'));
+    const commonPx = parseFloat(style.getPropertyValue('--dash-card-min-h'));
+    const gapPx = parseFloat(style.rowGap) || 0;
+    if (!(cardPx > 0) || !(commonPx > 0)) {
+      return;  // Not styled yet: the next resize or render packs.
+    }
+    const packing = packCards(
+        [
+          {id: 'system', heights: 1, pin: 'top'},
+          {
+            id: 'storage',
+            heights:
+                diskCardSpan(this.diskContentPx_, commonPx, gapPx, Infinity),
+            pin: 'edge',
+          },
+        ],
+        columnsThatFit(cards.clientWidth, cardPx, gapPx));
+    if (JSON.stringify(packing) !== JSON.stringify(this.packing_)) {
+      this.packing_ = packing;
+    }
+  }
+
+  // A card's place in the grid, from the packing.
+  private place_(id: string): string {
+    const card = this.packing_?.cards.find(c => c.id === id);
+    return card ? `grid-column: ${card.column + 1}; grid-row: ${
+                      card.row + 1} / span ${card.heights}` :
+                  '';
+  }
+
+  override updated(changed: PropertyValues<this>): void {
+    super.updated(changed);
+    // The cards appear (the first render, or the switch turned on): pack them
+    // for the section's width now.
+    if (changed.has('showSystemInfo')) {
+      this.pack_();
+    }
+  }
 
   // The section's current reserved state. Today it's just loading vs ready
   // (derived from the `loading` prop); `empty`/`error` become reachable when a
@@ -257,12 +323,19 @@ export class ThisDeviceSectionElement extends I18nMixinLit
     // the cards themselves are independent components (DEC-23 — rendered
     // directly, no registry). Data flows in as typed props.
     return html`
-      <div class="cards">
+      <div class="cards" style="--columns: ${this.packing_?.columns ?? 1}">
         <system-info-card
+            style="${this.place_('system')}"
             .platform=${this.platform}
             .version=${this.version}
             .architecture=${this.architecture}></system-info-card>
-        <more-facts-card></more-facts-card>
+        <disk-card
+            style="${this.place_('storage')}"
+            @disk-card-content=${this.onDiskCardContent_}
+            .disks=${this.disks}
+            .waiting=${this.waitingForDisks}
+            .failed=${this.disksFailed}
+            .slow=${this.disksSlow}></disk-card>
       </div>
     `;
   }
@@ -297,10 +370,8 @@ export class ThisDeviceSectionElement extends I18nMixinLit
         </div>
         ${
         this.loading ? html`
-          <div class="loading-overlay" role="status" aria-live="polite">
-            <div class="spinner"></div>
-            <span class="sr-only">${this.i18n('loadingDeviceInfo')}</span>
-          </div>
+          <div class="sr-only" role="status" aria-live="polite">${
+                           this.i18n('loadingDeviceInfo')}</div>
         ` :
                        ''}
       </main>

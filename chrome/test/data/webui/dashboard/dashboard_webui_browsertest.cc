@@ -17,6 +17,14 @@ IN_PROC_BROWSER_TEST_F(DashboardWebUIBrowserTest, All) {
   RunTest("dashboard/dashboard_test.js", "mocha.run()");
 }
 
+IN_PROC_BROWSER_TEST_F(DashboardWebUIBrowserTest, CardPacking) {
+  RunTest("dashboard/card_packing_test.js", "mocha.run()");
+}
+
+IN_PROC_BROWSER_TEST_F(DashboardWebUIBrowserTest, DiskCardModel) {
+  RunTest("dashboard/disk_card_model_test.js", "mocha.run()");
+}
+
 IN_PROC_BROWSER_TEST_F(DashboardWebUIBrowserTest, WeatherCardModel) {
   RunTest("dashboard/weather_card_model_test.js", "mocha.run()");
 }

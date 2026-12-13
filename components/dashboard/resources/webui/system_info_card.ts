@@ -67,6 +67,19 @@ export class SystemInfoCardElement extends I18nMixinLit
         font-size: 0.92rem;
         font-variant-numeric: tabular-nums;
       }
+      /* A card under 300 px wide (a phone): the label on one line, the value
+         under it. The query reads the card's inside: 300 px less 2 x 20 px
+         padding and 2 x 1 px border. */
+      :host {
+        container-type: inline-size;
+      }
+      @container (max-width: 257.98px) {
+        .row {
+          flex-direction: column;
+          gap: 2px;
+          padding: 8px 0;
+        }
+      }
     `;
   }
 

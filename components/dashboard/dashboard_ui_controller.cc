@@ -40,9 +40,6 @@ static constexpr webui::LocalizedString kLocalizedDashboardStrings[] = {
     {"platformLabel", IDS_DASHBOARD_CARD_PLATFORM},
     {"architectureLabel", IDS_DASHBOARD_CARD_ARCHITECTURE},
     {"versionLabel", IDS_DASHBOARD_CARD_VERSION},
-    {"moreDeviceFacts", IDS_DASHBOARD_MORE_DEVICE_FACTS},
-    {"moreDeviceFactsNote", IDS_DASHBOARD_MORE_DEVICE_FACTS_NOTE},
-    {"soonBadge", IDS_DASHBOARD_SOON_BADGE},
     {"systemInfoHiddenNote", IDS_DASHBOARD_SYSTEM_INFO_HIDDEN_NOTE},
     {"loadingDeviceInfo", IDS_DASHBOARD_LOADING_DEVICE_INFO},
     // Toggle + last-visited (Sprint 3 T2/T3).
@@ -111,6 +108,27 @@ static constexpr webui::LocalizedString kLocalizedDashboardStrings[] = {
     {"weatherSpokenUpdated", IDS_DASHBOARD_WEATHER_SPOKEN_UPDATED},
     {"weatherSpokenRemoved", IDS_DASHBOARD_WEATHER_SPOKEN_REMOVED},
     {"weatherSpokenProblem", IDS_DASHBOARD_WEATHER_SPOKEN_PROBLEM},
+    // The storage card (Sprint 12).
+    {"diskCardTitle", IDS_DASHBOARD_DISK_CARD_TITLE},
+    {"diskScanning", IDS_DASHBOARD_DISK_SCANNING},
+    {"diskUnableToLoad", IDS_DASHBOARD_DISK_UNABLE_TO_LOAD},
+    {"diskNoDevices", IDS_DASHBOARD_DISK_NO_DEVICES},
+    {"diskRetry", IDS_DASHBOARD_DISK_RETRY},
+    {"diskRefresh", IDS_DASHBOARD_DISK_REFRESH},
+    {"diskUpdating", IDS_DASHBOARD_DISK_UPDATING},
+    {"diskFreeOfTotal", IDS_DASHBOARD_DISK_FREE_OF_TOTAL},
+    {"diskUnknown", IDS_DASHBOARD_DISK_UNKNOWN},
+    {"diskNoLimit", IDS_DASHBOARD_DISK_NO_LIMIT},
+    {"diskColumnLocation", IDS_DASHBOARD_DISK_COLUMN_LOCATION},
+    {"diskColumnFree", IDS_DASHBOARD_DISK_COLUMN_FREE},
+    {"diskColumnTotal", IDS_DASHBOARD_DISK_COLUMN_TOTAL},
+    {"diskPartUsed", IDS_DASHBOARD_DISK_PART_USED},
+    {"diskPartFree", IDS_DASHBOARD_DISK_PART_FREE},
+    {"diskKeyUsed", IDS_DASHBOARD_DISK_KEY_USED},
+    {"diskKeyFree", IDS_DASHBOARD_DISK_KEY_FREE},
+    {"diskKeyLargest", IDS_DASHBOARD_DISK_KEY_LARGEST},
+    {"diskKeyBold", IDS_DASHBOARD_DISK_KEY_BOLD},
+    {"diskKeyProfile", IDS_DASHBOARD_DISK_KEY_PROFILE},
 };
 
 DashboardUIController::DashboardUIController(

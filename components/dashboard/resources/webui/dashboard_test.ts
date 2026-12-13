@@ -10,11 +10,14 @@ import {loadTimeData} from '//resources/js/load_time_data.js';
 import {BrowserProxy} from 'chrome://dashboard/browser_proxy.js';
 import type {DashboardAppElement} from 'chrome://dashboard/dashboard.js';
 import type {DashboardNavElement} from 'chrome://dashboard/dashboard_nav.js';
+import {formatDiskSize, SHOW_REFRESHING_AFTER_MS} from 'chrome://dashboard/disk_card_model.js';
+import {goToSection} from 'chrome://dashboard/router.js';
 import type {ThisDeviceSectionElement} from 'chrome://dashboard/this_device_section.js';
 import {assertDeepEquals, assertEquals, assertFalse, assertTrue} from 'chrome://webui-test/chai_assert.js';
+import {MockTimer} from 'chrome://webui-test/mock_timer.js';
 import {microtasksFinished} from 'chrome://webui-test/test_util.js';
 
-import type {City, ProviderInfo} from './dashboard.mojom-webui.js';
+import type {City, DiskInfo, ProviderInfo} from './dashboard.mojom-webui.js';
 import {TestBrowserProxy} from './test_browser_proxy.js';
 
 // A fake config reply, deliberately out of order: Open-Meteo before National
@@ -49,6 +52,38 @@ function fakeWeatherConfig(): ProviderInfo[] {
     },
   ];
 }
+
+// The disks of the storage card's tests (test plan, "Rows used below"). The
+// used parts are 75% and 25% on purpose: at 50% a bar that shows free instead
+// of used would look right.
+const GIB = 1024n ** 3n;
+const TIB = 1024n ** 4n;
+
+function disk(
+    location: string, totalBytes: bigint|null, availableBytes: bigint|null,
+    isProfileDisk = false, isRemovable = false): DiskInfo {
+  return {
+    id: location,
+    label: '',
+    location,
+    vendor: '',
+    model: '',
+    isRemovable,
+    isProfileDisk,
+    space: totalBytes === null ? null :
+                                 {totalBytes, availableBytes: availableBytes!},
+  };
+}
+
+const HOME = disk('/home/me', 2n * TIB, 512n * GIB, /*isProfileDisk=*/ true);
+const USB = disk(
+    '/media/usb', 400n * GIB, 300n * GIB, /*isProfileDisk=*/ false,
+    /*isRemovable=*/ true);
+// `space` is null, not missing: what the generated code hands the page.
+const BROKEN = disk('/media/broken', null, null);
+// The same sizes as USB, for ties; a capital letter, so a sort that does not
+// ignore case puts it first.
+const APPS = disk('/Volumes/Apps', 400n * GIB, 300n * GIB);
 
 suite('DashboardTest', function() {
   let element: DashboardAppElement;
@@ -102,9 +137,6 @@ suite('DashboardTest', function() {
       platformLabel: '⟦OS⟧',
       architectureLabel: '⟦ARCH⟧',
       versionLabel: '⟦VER⟧',
-      moreDeviceFacts: '⟦MDF⟧',
-      moreDeviceFactsNote: '⟦MDF_NOTE⟧',
-      soonBadge: '⟦LATER⟧',
       systemInfoHiddenNote: '⟦HIDDEN⟧',
       loadingDeviceInfo: '⟦LOADING⟧',
       // T4 routing placeholders.
@@ -164,6 +196,27 @@ suite('DashboardTest', function() {
       weatherSpokenUpdated: '⟦W_SPOKEN_UPDATED $1 $2⟧',
       weatherSpokenRemoved: '⟦W_SPOKEN_REMOVED $1 $2⟧',
       weatherSpokenProblem: '⟦W_SPOKEN_PROBLEM $1 $2 $3⟧',
+      // The storage card (Sprint 12).
+      diskCardTitle: '⟦D_TITLE⟧',
+      diskScanning: '⟦D_SCANNING⟧',
+      diskUnableToLoad: '⟦D_UNABLE⟧',
+      diskNoDevices: '⟦D_NONE⟧',
+      diskRetry: '⟦D_RETRY⟧',
+      diskRefresh: '⟦D_REFRESH⟧',
+      diskUpdating: '⟦D_UPDATING⟧',
+      diskFreeOfTotal: '⟦D_FREE_OF $1 $2⟧',
+      diskUnknown: '⟦D_UNKNOWN⟧',
+      diskNoLimit: '⟦D_NO_LIMIT⟧',
+      diskColumnLocation: '⟦D_COL_LOC⟧',
+      diskColumnFree: '⟦D_COL_FREE⟧',
+      diskColumnTotal: '⟦D_COL_TOTAL⟧',
+      diskPartUsed: '⟦D_USED $1⟧',
+      diskPartFree: '⟦D_FREE $1⟧',
+      diskKeyUsed: '⟦D_KEY_USED⟧',
+      diskKeyFree: '⟦D_KEY_FREE⟧',
+      diskKeyLargest: '⟦D_KEY_LARGEST⟧',
+      diskKeyBold: '⟦D_KEY_BOLD⟧',
+      diskKeyProfile: '⟦D_KEY_PROFILE $1⟧',
     };
   });
 
@@ -395,22 +448,6 @@ suite('DashboardTest', function() {
     const platformRowLabel = card.querySelector('.row .k');
     assertTrue(!!platformRowLabel);
     assertEquals('⟦OS⟧', platformRowLabel!.textContent!.trim());
-  });
-
-  test('SoonBadgeComesFromLoadTimeData', async function() {
-    testProxy.resolveVersion(
-        {version: '1', buildDate: '', channel: 'stable', name: 'Chromium'});
-    testProxy.resolveSystemInfo(
-        {os: 'Linux', architecture: 'x86_64', platform: 1});
-    testProxy.resolveDashboardPrefs({showSystemInfo: true, lastVisited: ''});
-    await microtasksFinished();
-
-    // The "coming later" badge reads from loadTimeData, not a hardcoded
-    // literal. It moved into <more-facts-card>'s shadow root (D-3).
-    const card = await cardShadow('more-facts-card');
-    const badge = card.querySelector('.soon-tag');
-    assertTrue(!!badge);
-    assertEquals('⟦LATER⟧', badge!.textContent!.trim());
   });
 
   // ----- Section routing (T4) -----
@@ -839,5 +876,754 @@ suite('DashboardTest', function() {
     await microtasksFinished();
     assertFalse(cityBox(root, 'nws', 'chicago')!.checked);
     assertEquals('⟦W_PICKED 0⟧', picked());
+  });
+
+  // FormatDiskSizeDividesBy1024AndShowsAtMostOneDecimal (Sprint 12, test plan
+  // TP-1). The size rule of the storage card. Each value was worked out from
+  // the rule with Node. Browser tests follow the machine's language: these
+  // are the en-US forms.
+  test('FormatDiskSizeDividesBy1024AndShowsAtMostOneDecimal', function() {
+    // A full disk has 0 available.
+    assertEquals('0 MB', formatDiskSize(0n));
+    // 992 MiB: the smallest unit; no decimal from 100 up.
+    assertEquals('992 MB', formatDiskSize(1040187392n));
+    // 1023 GiB: just before the unit changes.
+    assertEquals('1,023 GB', formatDiskSize(1098437885952n));
+    // 1 TiB: just where it changes.
+    assertEquals('1 TB', formatDiskSize(1099511627776n));
+    // 1.5 TiB: one decimal.
+    assertEquals('1.5 TB', formatDiskSize(1649267441664n));
+  });
+
+  // The storage card (Sprint 12). The page is opened with "This device" shown
+  // and "Show system info" on, so the card asks for the disks.
+  async function openWithDiskCardShown(): Promise<void> {
+    testProxy.resolveVersion(
+        {version: '1', buildDate: '', channel: 'stable', name: 'Chromium'});
+    testProxy.resolveSystemInfo(
+        {os: 'Linux', architecture: 'x86_64', platform: 1});
+    testProxy.resolveDashboardPrefs({showSystemInfo: true, lastVisited: ''});
+    await microtasksFinished();
+  }
+
+  function diskRows(card: ShadowRoot): HTMLElement[] {
+    return Array.from(
+        card.querySelectorAll<HTMLElement>('[role="row"][data-location]'));
+  }
+
+  function diskRow(card: ShadowRoot, location: string): HTMLElement {
+    const row = diskRows(card).find(r => r.dataset['location'] === location);
+    assertTrue(!!row, `no row for ${location}`);
+    return row!;
+  }
+
+  // DiskCardShowsFreeAndTotalSpaceAndMarksTheProfileDisk (test plan TP-4).
+  test(
+      'DiskCardShowsFreeAndTotalSpaceAndMarksTheProfileDisk', async function() {
+        await openWithDiskCardShown();
+        assertEquals(1, testProxy.getDisksCalls);
+
+        // Before the answer: the waiting sign only.
+        let card = await cardShadow('disk-card');
+        const scanning = card.querySelector('#scanning');
+        assertTrue(!!scanning);
+        assertEquals('status', scanning!.getAttribute('role'));
+        assertEquals('⟦D_SCANNING⟧', scanning!.textContent!.trim());
+        assertEquals(0, diskRows(card).length);
+
+        testProxy.resolveGetDisks([HOME, USB]);
+        await microtasksFinished();
+        card = await cardShadow('disk-card');
+
+        assertEquals(
+            '⟦D_TITLE⟧', card.querySelector('.card-h')!.textContent!.trim());
+        assertFalse(!!card.querySelector('#scanning'));
+        assertEquals(2, diskRows(card).length);
+
+        const home = diskRow(card, '/home/me');
+        assertEquals(
+            '⟦D_FREE_OF 512 GB 2 TB⟧',
+            home.querySelector('.sizes')!.textContent!.trim());
+        assertEquals(
+            '75', home.querySelector('.bar')!.getAttribute('data-used'));
+        assertEquals(
+            '/home/me', home.querySelector('.loc')!.getAttribute('title'));
+
+        const usb = diskRow(card, '/media/usb');
+        assertEquals(
+            '⟦D_FREE_OF 300 GB 400 GB⟧',
+            usb.querySelector('.sizes')!.textContent!.trim());
+        assertEquals(
+            '25', usb.querySelector('.bar')!.getAttribute('data-used'));
+
+        // The mark is on the profile's disk only, and the bold key explains it.
+        assertTrue(home.hasAttribute('data-profile'));
+        assertFalse(usb.hasAttribute('data-profile'));
+        const key = card.querySelector('#profile-key');
+        assertTrue(!!key);
+        assertEquals('⟦D_KEY_PROFILE ⟦D_KEY_BOLD⟧⟧', key!.textContent!.trim());
+        assertEquals('⟦D_KEY_BOLD⟧', key!.querySelector('b')!.textContent);
+
+        // Each row is a tab stop; focus shows its strip, and only its strip.
+        assertEquals('0', home.getAttribute('tabindex'));
+        home.focus();
+        await microtasksFinished();
+        assertTrue(!!home.querySelector('.strip'));
+        assertFalse(!!usb.querySelector('.strip'));
+        home.blur();
+        await microtasksFinished();
+        assertFalse(!!home.querySelector('.strip'));
+      });
+
+  // DiskCardShowsUnknownForADiskWithoutSpace (test plan TP-5).
+  test('DiskCardShowsUnknownForADiskWithoutSpace', async function() {
+    await openWithDiskCardShown();
+    testProxy.resolveGetDisks([BROKEN, USB]);
+    await microtasksFinished();
+    const card = await cardShadow('disk-card');
+
+    const broken = diskRow(card, '/media/broken');
+    assertEquals(
+        '⟦D_UNKNOWN⟧', broken.querySelector('.sizes')!.textContent!.trim());
+    assertFalse(!!broken.querySelector('.bar'));
+    broken.focus();
+    await microtasksFinished();
+    assertFalse(!!broken.querySelector('.strip'));
+
+    const usb = diskRow(card, '/media/usb');
+    assertEquals(
+        '⟦D_FREE_OF 300 GB 400 GB⟧',
+        usb.querySelector('.sizes')!.textContent!.trim());
+    // The unknown disk is left out of the scale, so the USB disk is the
+    // largest: its block is the whole bar.
+    assertEquals('100', usb.querySelector('.bar')!.getAttribute('data-block'));
+  });
+
+  // DiskCardShowsNoDisksMessageForAnEmptyList (test plan TP-6).
+  test('DiskCardShowsNoDisksMessageForAnEmptyList', async function() {
+    await openWithDiskCardShown();
+    testProxy.resolveGetDisks([]);
+    await microtasksFinished();
+    const card = await cardShadow('disk-card');
+
+    assertEquals('⟦D_NONE⟧', card.querySelector('#none')!.textContent!.trim());
+    assertEquals(0, diskRows(card).length);
+    assertFalse(!!card.querySelector('#scanning'));
+  });
+
+  function refreshButton(card: ShadowRoot): HTMLButtonElement {
+    const button = card.querySelector<HTMLButtonElement>('#refresh');
+    assertTrue(!!button);
+    return button!;
+  }
+
+  async function clickSwitch(): Promise<void> {
+    const shadow = await sectionShadow();
+    shadow.querySelector<HTMLButtonElement>('button[role="switch"]')!.click();
+    await microtasksFinished();
+  }
+
+  // Leaves "This device" for Weather and comes back.
+  async function leaveAndReturn(): Promise<void> {
+    goToSection('weather');
+    await microtasksFinished();
+    goToSection('this-device');
+    await microtasksFinished();
+  }
+
+  // GetDisksIsNotCalledAgainWhenTheUserLeavesAndReturns (test plan TP-2).
+  test('GetDisksIsNotCalledAgainWhenTheUserLeavesAndReturns', async function() {
+    await openWithDiskCardShown();
+    assertEquals(1, testProxy.getDisksCalls);
+
+    // The wait survives leaving the section.
+    await leaveAndReturn();
+    assertTrue(!!(await cardShadow('disk-card')).querySelector('#scanning'));
+
+    testProxy.resolveGetDisks([HOME]);
+    await microtasksFinished();
+
+    await leaveAndReturn();
+    diskRow(await cardShadow('disk-card'), '/home/me');
+
+    await clickSwitch();
+    await clickSwitch();
+    diskRow(await cardShadow('disk-card'), '/home/me');
+
+    // The browser tab hidden and shown again.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await microtasksFinished();
+    diskRow(await cardShadow('disk-card'), '/home/me');
+
+    assertEquals(1, testProxy.getDisksCalls);
+  });
+
+  // GetDisksIsNotCalledUntilTheDiskCardIsVisible (test plan TP-3).
+  test('GetDisksIsNotCalledUntilTheDiskCardIsVisible', async function() {
+    // Case 1: the switch is off in the saved settings.
+    await microtasksFinished();
+    assertEquals(0, testProxy.getDisksCalls);  // the settings have not arrived
+    testProxy.resolveVersion(
+        {version: '1', buildDate: '', channel: 'stable', name: 'Chromium'});
+    testProxy.resolveSystemInfo(
+        {os: 'Linux', architecture: 'x86_64', platform: 1});
+    testProxy.resolveDashboardPrefs({showSystemInfo: false, lastVisited: ''});
+    await microtasksFinished();
+    assertEquals(0, testProxy.getDisksCalls);
+    assertFalse(!!(await sectionShadow()).querySelector('disk-card'));
+    await clickSwitch();
+    assertEquals(1, testProxy.getDisksCalls);
+
+    // Case 2: the page opens on Weather. A new page with its own stand-in, so
+    // the first page above cannot call it.
+    element.remove();
+    testProxy = new TestBrowserProxy();
+    BrowserProxy.setInstance(testProxy);
+    history.replaceState({}, '', '/weather');
+    element = document.createElement('dashboard-app') as DashboardAppElement;
+    document.body.appendChild(element);
+    await openWithDiskCardShown();
+    assertEquals(0, testProxy.getDisksCalls);
+    goToSection('this-device');
+    await microtasksFinished();
+    assertEquals(1, testProxy.getDisksCalls);
+  });
+
+  // RefreshDisksKeepsOldRowsUntilNewRowsArrive (test plan TP-7).
+  test('RefreshDisksKeepsOldRowsUntilNewRowsArrive', async function() {
+    await openWithDiskCardShown();
+    testProxy.resolveGetDisks([HOME, USB]);
+    await microtasksFinished();
+    let card = await cardShadow('disk-card');
+
+    refreshButton(card).click();
+    await microtasksFinished();
+    refreshButton(card).click();  // a second press while the call is out
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertEquals(2, testProxy.getDisksCalls);
+    assertEquals(2, diskRows(card).length);
+    assertTrue(refreshButton(card).disabled);
+
+    // The answer replaces all the rows at once, sorted by location with case
+    // ignored: /media/usb before /Volumes/Apps.
+    const usbLessFree = disk(
+        '/media/usb', 400n * GIB, 100n * GIB, /*isProfileDisk=*/ false,
+        /*isRemovable=*/ true);
+    testProxy.resolveGetDisks([APPS, usbLessFree]);
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertDeepEquals(
+        ['/media/usb', '/Volumes/Apps'],
+        diskRows(card).map(r => r.dataset['location']));
+    assertEquals(
+        '⟦D_FREE_OF 100 GB 400 GB⟧',
+        diskRow(card, '/media/usb')
+            .querySelector('.sizes')!.textContent!.trim());
+    assertFalse(refreshButton(card).disabled);
+  });
+
+  // DiskCardShowsRetryMessageWhenGetDisksIsRejected (test plan TP-9).
+  test('DiskCardShowsRetryMessageWhenGetDisksIsRejected', async function() {
+    await openWithDiskCardShown();
+    testProxy.rejectGetDisks();
+    await microtasksFinished();
+    let card = await cardShadow('disk-card');
+
+    assertEquals(
+        '⟦D_UNABLE⟧', card.querySelector('#unable')!.textContent!.trim());
+    assertEquals(0, diskRows(card).length);
+    assertFalse(!!card.querySelector('#scanning'));
+    assertFalse(
+        !!card.querySelector('#failed-icon'));  // that is TP-25, with rows
+
+    refreshButton(card).click();
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertEquals(2, testProxy.getDisksCalls);
+    assertTrue(!!card.querySelector('#scanning'));
+    assertFalse(!!card.querySelector('#unable'));
+  });
+
+  // The sort (Sprint 12, step 6). Every test leaves nothing saved behind.
+  const SORT_KEY = 'dashboard.disk_card.state';
+  teardown(function() {
+    window.localStorage.removeItem(SORT_KEY);
+  });
+
+  // First by location, last by free space: an order that tells the two apart.
+  const DATA = disk('/data', 100n * GIB, 10n * GIB);
+
+  function rowOrder(card: ShadowRoot): string[] {
+    return diskRows(card).map(r => r.dataset['location']!);
+  }
+
+  function columnHeader(card: ShadowRoot, column: string): HTMLElement {
+    const header = card.querySelector<HTMLElement>(
+        `[role="columnheader"][data-column="${column}"]`);
+    assertTrue(!!header, `no column header for ${column}`);
+    return header!;
+  }
+
+  async function clickColumn(column: string): Promise<void> {
+    const card = await cardShadow('disk-card');
+    columnHeader(card, column).querySelector('button')!.click();
+    await microtasksFinished();
+  }
+
+  // The sorted column and its way, as a screen reader hears them; the other
+  // columns must say nothing.
+  function assertSortedBy(card: ShadowRoot, column: string, way: string) {
+    for (const c of ['location', 'free', 'total']) {
+      const sort = columnHeader(card, c).getAttribute('aria-sort');
+      assertEquals(c === column ? way : null, sort, `aria-sort of ${c}`);
+    }
+  }
+
+  // A new page over the old one, as when the user opens the page again.
+  function reopenPage(): void {
+    element.remove();
+    testProxy = new TestBrowserProxy();
+    BrowserProxy.setInstance(testProxy);
+    history.replaceState({}, '', '/this-device');
+    element = document.createElement('dashboard-app') as DashboardAppElement;
+    document.body.appendChild(element);
+  }
+
+  async function showDisks(disks: DiskInfo[]): Promise<ShadowRoot> {
+    await openWithDiskCardShown();
+    testProxy.resolveGetDisks(disks);
+    await microtasksFinished();
+    return cardShadow('disk-card');
+  }
+
+  // DiskCardSortsByLocationAscendingByDefault (test plan TP-11).
+  test('DiskCardSortsByLocationAscendingByDefault', async function() {
+    const card = await showDisks([USB, HOME, APPS]);
+    assertDeepEquals(
+        ['/home/me', '/media/usb', '/Volumes/Apps'], rowOrder(card));
+    assertSortedBy(card, 'location', 'ascending');
+  });
+
+  // DiskCardColumnClickSortsAscendingThenDescending (test plan TP-12).
+  test('DiskCardColumnClickSortsAscendingThenDescending', async function() {
+    await showDisks([HOME, USB, APPS]);
+
+    await clickColumn('total');
+    let card = await cardShadow('disk-card');
+    assertDeepEquals(
+        ['/media/usb', '/Volumes/Apps', '/home/me'], rowOrder(card));
+    assertSortedBy(card, 'total', 'ascending');
+
+    await clickColumn('total');
+    card = await cardShadow('disk-card');
+    assertEquals('/home/me', rowOrder(card)[0]);
+    assertSortedBy(card, 'total', 'descending');
+
+    // A new column starts going up, whatever way the last one pointed.
+    await clickColumn('free');
+    card = await cardShadow('disk-card');
+    assertDeepEquals(
+        ['/media/usb', '/Volumes/Apps', '/home/me'], rowOrder(card));
+    assertSortedBy(card, 'free', 'ascending');
+  });
+
+  // DiskCardColumnNamesAreButtonsWithTheirSortState (test plan TP-15).
+  test('DiskCardColumnNamesAreButtonsWithTheirSortState', async function() {
+    let card = await showDisks([HOME, USB]);
+    const names = new Map([
+      ['location', '⟦D_COL_LOC⟧'], ['free', '⟦D_COL_FREE⟧'],
+      ['total', '⟦D_COL_TOTAL⟧']
+    ]);
+    for (const [column, name] of names) {
+      const button = columnHeader(card, column).querySelector('button');
+      // A real button: Enter and Space press it, with no code of ours.
+      assertTrue(!!button, `${column} is not a button`);
+      assertTrue(button!.textContent!.includes(name));
+    }
+    assertSortedBy(card, 'location', 'ascending');
+
+    // Enter on a native button is a click; the test presses it that way.
+    const free = columnHeader(card, 'free').querySelector('button')!;
+    free.focus();
+    free.click();
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertSortedBy(card, 'free', 'ascending');
+    assertDeepEquals(['/media/usb', '/home/me'], rowOrder(card));
+  });
+
+  // DiskCardStorageSavesAndRestoresTheSort (test plan TP-16).
+  test('DiskCardStorageSavesAndRestoresTheSort', async function() {
+    window.localStorage.removeItem(SORT_KEY);
+    let card = await showDisks([HOME, DATA]);
+    assertDeepEquals(['/data', '/home/me'], rowOrder(card));
+
+    await clickColumn('free');
+    await clickColumn('free');
+    const saved = JSON.parse(window.localStorage.getItem(SORT_KEY)!);
+    assertEquals('number', typeof saved.version);
+    assertEquals('free', saved.diskSortColumn);
+    assertEquals(false, saved.diskSortAscending);
+
+    reopenPage();
+    card = await showDisks([HOME, DATA]);
+    assertDeepEquals(['/home/me', '/data'], rowOrder(card));
+    assertSortedBy(card, 'free', 'descending');
+  });
+
+  // DiskCardStorageFallsBackToLocationAscendingAndNeverThrows (TP-17).
+  test(
+      'DiskCardStorageFallsBackToLocationAscendingAndNeverThrows',
+      async function() {
+        // Each bad value would sort by Free, going down, if it were used.
+        const badValues: Array<string|null> = [
+          null,
+          '{oops',
+          JSON.stringify(
+              {version: 99, diskSortColumn: 'free', diskSortAscending: false}),
+          JSON.stringify(
+              {version: 1, diskSortColumn: 'size', diskSortAscending: false}),
+        ];
+        for (const value of badValues) {
+          if (value === null) {
+            window.localStorage.removeItem(SORT_KEY);
+          } else {
+            window.localStorage.setItem(SORT_KEY, value);
+          }
+          reopenPage();
+          const card = await showDisks([HOME, DATA]);
+          assertDeepEquals(
+              ['/data', '/home/me'], rowOrder(card), `saved: ${value}`);
+          assertSortedBy(card, 'location', 'ascending');
+        }
+
+        // Storage that cannot be written to: the sort still works.
+        const realSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function() {
+          throw new Error('storage is full');
+        };
+        try {
+          await clickColumn('free');
+        } finally {
+          Storage.prototype.setItem = realSetItem;
+        }
+        const card = await cardShadow('disk-card');
+        assertDeepEquals(['/data', '/home/me'], rowOrder(card));
+        assertSortedBy(card, 'free', 'ascending');
+      });
+
+  // DiskCardShowsColumnNamesOnlyWithTwoOrMoreRows (test plan TP-18).
+  test('DiskCardShowsColumnNamesOnlyWithTwoOrMoreRows', async function() {
+    let card = await showDisks([USB]);
+    assertEquals(0, card.querySelectorAll('[role="columnheader"]').length);
+
+    refreshButton(card).click();
+    await microtasksFinished();
+    testProxy.resolveGetDisks([HOME, USB]);
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertEquals(3, card.querySelectorAll('[role="columnheader"]').length);
+  });
+
+  // The bars and the keys (Sprint 12, step 7).
+  const ZERO = disk('/mnt/zero', 0n, 0n);
+  const UNLIMITED = disk('/mnt/unlimited', 2n ** 64n - 1n, 2n ** 64n - 1n);
+
+  // Refresh, and the answer given: the same card, new rows.
+  async function answerAgain(disks: DiskInfo[]): Promise<ShadowRoot> {
+    refreshButton(await cardShadow('disk-card')).click();
+    await microtasksFinished();
+    testProxy.resolveGetDisks(disks);
+    await microtasksFinished();
+    return cardShadow('disk-card');
+  }
+
+  // DiskCardShowsLargestDiskKeyOnlyWhenTotalsDiffer (test plan TP-19).
+  test('DiskCardShowsLargestDiskKeyOnlyWhenTotalsDiffer', async function() {
+    let card = await showDisks([HOME, USB]);
+    assertEquals(
+        '⟦D_KEY_USED⟧', card.querySelector('#key-used')!.textContent!.trim());
+    assertEquals(
+        '⟦D_KEY_FREE⟧', card.querySelector('#key-free')!.textContent!.trim());
+    assertEquals(
+        '⟦D_KEY_LARGEST⟧',
+        card.querySelector('#key-line')!.textContent!.trim());
+
+    card = await answerAgain([USB, APPS]);  // both 400 GB
+    assertTrue(!!card.querySelector('#key-used'));
+    assertTrue(!!card.querySelector('#key-free'));
+    assertFalse(!!card.querySelector('#key-line'));
+
+    card = await answerAgain([USB]);
+    assertTrue(!!card.querySelector('#key-used'));
+    assertFalse(!!card.querySelector('#key-line'));
+  });
+
+  // DiskCardShowsBoldKeyOnlyWhenAProfileDiskIsListed (test plan TP-20).
+  test('DiskCardShowsBoldKeyOnlyWhenAProfileDiskIsListed', async function() {
+    let card = await showDisks([HOME, USB]);
+    assertTrue(!!card.querySelector('#profile-key'));
+
+    card = await answerAgain([USB, APPS]);
+    assertFalse(!!card.querySelector('#profile-key'));
+    assertFalse(diskRows(card).some(r => r.hasAttribute('data-profile')));
+  });
+
+  // DiskCardDrawsNoBarForAZeroTotalOrNoLimit (test plan TP-22).
+  test('DiskCardDrawsNoBarForAZeroTotalOrNoLimit', async function() {
+    const card = await showDisks([ZERO, UNLIMITED, USB]);
+
+    const zero = diskRow(card, '/mnt/zero');
+    assertEquals(
+        '⟦D_FREE_OF 0 MB 0 MB⟧',
+        zero.querySelector('.sizes')!.textContent!.trim());
+    assertFalse(!!zero.querySelector('.bar'));
+
+    const unlimited = diskRow(card, '/mnt/unlimited');
+    assertEquals(
+        '⟦D_NO_LIMIT⟧', unlimited.querySelector('.sizes')!.textContent!.trim());
+    assertFalse(!!unlimited.querySelector('.bar'));
+
+    // Neither is on the scale, so the USB disk is the largest.
+    const usb = diskRow(card, '/media/usb');
+    assertEquals('100', usb.querySelector('.bar')!.getAttribute('data-block'));
+
+    for (const row of [zero, unlimited]) {
+      row.focus();
+      await microtasksFinished();
+      assertFalse(!!row.querySelector('.strip'), row.dataset['location']);
+    }
+  });
+
+  // Refreshing and a failed refresh (Sprint 12, step 8).
+
+  // The real timer, saved before any test puts in the mock clock:
+  // microtasksFinished() waits on setTimeout, which the mock clock holds.
+  const realSetTimeout = window.setTimeout.bind(window);
+  async function drawnUnderMockClock(): Promise<ShadowRoot> {
+    await new Promise<void>(resolve => realSetTimeout(() => resolve(), 0));
+    return cardShadow('disk-card');
+  }
+
+  // RefreshSpinnerShowsOnlyAfterOneSecondAndStaysUntilTheAnswer (TP-10).
+  test(
+      'RefreshSpinnerShowsOnlyAfterOneSecondAndStaysUntilTheAnswer',
+      async function() {
+        await showDisks([HOME, USB]);
+        const clock = new MockTimer();
+        clock.install();
+        try {
+          // Case 1, a quick answer: never a spinner.
+          refreshButton(await drawnUnderMockClock()).click();
+          clock.tick(SHOW_REFRESHING_AFTER_MS / 2);
+          let card = await drawnUnderMockClock();
+          assertFalse(!!card.querySelector('#updating'));
+          testProxy.resolveGetDisks([HOME, USB]);
+          card = await drawnUnderMockClock();
+          clock.tick(2 * SHOW_REFRESHING_AFTER_MS);
+          card = await drawnUnderMockClock();
+          assertFalse(!!card.querySelector('#updating'));
+
+          // Case 2, a slow answer: the spinner, for as long as it takes.
+          refreshButton(card).click();
+          clock.tick(2 * SHOW_REFRESHING_AFTER_MS);
+          card = await drawnUnderMockClock();
+          const updating = card.querySelector('#updating');
+          assertTrue(!!updating);
+          assertEquals('status', updating!.getAttribute('role'));
+          assertEquals('⟦D_UPDATING⟧', updating!.textContent!.trim());
+
+          clock.tick(10 * 60 * 1000);
+          card = await drawnUnderMockClock();
+          assertTrue(!!card.querySelector('#updating'));
+          assertEquals(2, diskRows(card).length);
+          assertFalse(!!card.querySelector('#failed-icon'));
+          assertFalse(!!card.querySelector('#unable'));
+
+          testProxy.resolveGetDisks([HOME, USB]);
+          card = await drawnUnderMockClock();
+          assertFalse(!!card.querySelector('#updating'));
+          assertEquals(3, testProxy.getDisksCalls);
+        } finally {
+          clock.uninstall();
+        }
+      });
+
+  // RefreshFailureKeepsRowsAndShowsRetryIcon (test plan TP-25).
+  test('RefreshFailureKeepsRowsAndShowsRetryIcon', async function() {
+    let card = await showDisks([HOME, USB]);
+    refreshButton(card).click();
+    await microtasksFinished();
+    testProxy.rejectGetDisks();
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+
+    assertEquals(2, diskRows(card).length);
+    assertFalse(!!card.querySelector('#updating'));
+    const icon = card.querySelector<HTMLButtonElement>('#failed-icon');
+    assertTrue(!!icon);
+    assertEquals('⟦D_UNABLE⟧', icon!.getAttribute('aria-label'));
+    // The message waits for the icon.
+    assertFalse(!!card.querySelector('#failed-pop'));
+
+    icon!.click();
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    const pop = card.querySelector('#failed-pop');
+    assertTrue(!!pop);
+    assertTrue(pop!.textContent!.includes('⟦D_UNABLE⟧'));
+    const retry = pop!.querySelector<HTMLButtonElement>('#retry');
+    assertEquals('⟦D_RETRY⟧', retry!.textContent!.trim());
+
+    retry!.click();
+    await microtasksFinished();
+    card = await cardShadow('disk-card');
+    assertEquals(3, testProxy.getDisksCalls);  // the first load, then two
+    assertFalse(!!card.querySelector('#failed-icon'));
+    assertFalse(!!card.querySelector('#failed-pop'));
+    assertEquals(2, diskRows(card).length);
+    assertTrue(refreshButton(card).disabled);  // refreshing, as in TP-10
+  });
+
+  // CardsKeepTheirWidthHeightAndGap (test plan TP-26, changed 2026-12-13 on
+  // the user's word). The layout, read from the page: a lost stylesheet must
+  // fail here, not only by eye.
+  test('CardsKeepTheirWidthHeightAndGap', async function() {
+    await showDisks([HOME, USB]);
+    const section = await sectionShadow();
+    const cards = section.querySelector<HTMLElement>('.cards')!;
+    const style = getComputedStyle(cards);
+    assertEquals('grid', style.display);
+    assertEquals('16px', style.rowGap);
+    assertEquals('16px', style.columnGap);
+
+    const system =
+        section.querySelector('system-info-card')!.getBoundingClientRect();
+    const storage = section.querySelector('disk-card')!.getBoundingClientRect();
+    // Every card 350 px wide, whatever the window; narrower only when the
+    // page itself is.
+    const width = Math.min(350, cards.clientWidth);
+    assertEquals(width, Math.round(system.width), 'system card width');
+    assertEquals(width, Math.round(storage.width), 'storage card width');
+    // Every card one common height (216 px) at least: System exactly.
+    assertEquals(216, Math.round(system.height), 'system card height');
+    // Side by side when the page is wide enough, Storage on the right and the
+    // gap between them; otherwise one column, System first and the gap above.
+    if (Math.round(storage.top) === Math.round(system.top)) {
+      assertEquals(16, Math.round(storage.left - system.right));
+    } else {
+      assertEquals(16, Math.round(storage.top - system.bottom));
+    }
+    // The storage card is a whole number of common heights: n * 216 + (n - 1)
+    // * 16.
+    const n = (storage.height + 16) / (216 + 16);
+    assertEquals(
+        Math.round(n), Number(n.toFixed(2)), `height ${storage.height}`);
+  });
+
+  // DiskCardWithOneDiskFitsOneCommonHeight (test plan TP-27). The common
+  // height is set from the storage card with one disk; a font or a word that
+  // makes it taller must fail here.
+  test('DiskCardWithOneDiskFitsOneCommonHeight', async function() {
+    const card = await showDisks([HOME]);
+    const section = await sectionShadow();
+    const storage = section.querySelector<HTMLElement>('disk-card')!;
+    assertEquals(216, Math.round(storage.getBoundingClientRect().height));
+    const rows = card.querySelector<HTMLElement>('.rows')!;
+    assertTrue(
+        rows.scrollHeight <= rows.clientHeight,
+        `rows ${rows.scrollHeight}px in ${rows.clientHeight}px`);
+    // The system card fits the same height.
+    const system = section.querySelector<HTMLElement>('system-info-card')!;
+    assertTrue(
+        system.scrollHeight <= system.clientHeight,
+        `system ${system.scrollHeight}px in ${system.clientHeight}px`);
+  });
+
+  // DiskCardPutsTheSizesUnderTheLocation (test plan TP-28).
+  test('DiskCardPutsTheSizesUnderTheLocation', async function() {
+    const card = await showDisks([HOME]);
+    const loc = card.querySelector('.row .loc')!.getBoundingClientRect();
+    const sizes = card.querySelector('.row .sizes')!.getBoundingClientRect();
+    assertTrue(
+        sizes.top >= loc.bottom - 0.5,
+        `sizes at ${sizes.top}, location ends at ${loc.bottom}`);
+    assertEquals(Math.round(loc.left), Math.round(sizes.left));
+  });
+
+  // SystemCardPutsValuesUnderLabelsWhenNarrow (test plan TP-29). One line at
+  // the card's width; label over value on a card under 300 px (a phone).
+  test('SystemCardPutsValuesUnderLabelsWhenNarrow', async function() {
+    await showDisks([HOME]);
+    const section = await sectionShadow();
+    const system = section.querySelector<HTMLElement>('system-info-card')!;
+    const where = () => {
+      const k =
+          system.shadowRoot!.querySelector('.row .k')!.getBoundingClientRect();
+      const v =
+          system.shadowRoot!.querySelector('.row .v')!.getBoundingClientRect();
+      return {k, v};
+    };
+    let {k, v} = where();
+    assertEquals(Math.round(k.top), Math.round(v.top), 'one line at 350 px');
+
+    system.style.width = '280px';
+    ({k, v} = where());
+    assertTrue(v.top >= k.bottom - 0.5, 'value under the label at 280 px');
+    assertEquals(Math.round(k.left), Math.round(v.left));
+    system.style.width = '';
+  });
+
+  // Eight disks: more than one height above the system card.
+  const EIGHT =
+      Array.from({length: 8}, (_, i) => disk(`/media/disk${i}`, TIB, GIB));
+
+  async function nextFrame(): Promise<void> {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await microtasksFinished();
+  }
+
+  // DiskCardIsCutToOneHeightAboveSystemAndScrolls (test plan TP-35).
+  test('DiskCardIsCutToOneHeightAboveSystemAndScrolls', async function() {
+    const card = await showDisks(EIGHT);
+    // The card reports its height a frame after layout; the packing follows.
+    await nextFrame();
+    await nextFrame();
+    const section = await sectionShadow();
+    const system =
+        section.querySelector('system-info-card')!.getBoundingClientRect();
+    const storage = section.querySelector('disk-card')!.getBoundingClientRect();
+    assertEquals(
+        Math.round(system.top), Math.round(storage.top),
+        'the test window has room for two columns');
+    // Two common heights: one above System.
+    assertEquals(2 * 216 + 16, Math.round(storage.height));
+    const rows = card.querySelector<HTMLElement>('.rows')!;
+    assertTrue(
+        rows.scrollHeight > rows.clientHeight,
+        `rows ${rows.scrollHeight}px in ${rows.clientHeight}px`);
+  });
+
+  // CardsAreaScrollsAndThePageHeadStays (test plan TP-36).
+  test('CardsAreaScrollsAndThePageHeadStays', async function() {
+    await showDisks([HOME, USB]);
+    const host =
+        element.shadowRoot!.querySelector<HTMLElement>('this-device-section')!;
+    // A short window: the section's area is less than one card high.
+    host.style.height = '300px';
+    await nextFrame();
+    const section = await sectionShadow();
+    const cards = section.querySelector<HTMLElement>('.cards')!;
+    const head = section.querySelector<HTMLElement>('.page-head')!;
+    assertTrue(
+        cards.scrollHeight > cards.clientHeight,
+        `cards ${cards.scrollHeight}px in ${cards.clientHeight}px`);
+    const headTop = head.getBoundingClientRect().top;
+    cards.scrollTop = 100;
+    await nextFrame();
+    assertTrue(cards.scrollTop > 0, 'the cards area scrolls');
+    assertEquals(headTop, head.getBoundingClientRect().top, 'the head stays');
+    host.style.height = '';
   });
 });
