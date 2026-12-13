@@ -15,6 +15,7 @@ components/compose_strings.grdp
 components/contextual_cueing_strings.grdp
 components/contextual_tasks_strings.grdp
 components/crash_strings.grdp
+components/dashboard_strings.grdp
 components/dialog_strings.grdp
 components/enterprise_strings.grdp
 components/error_page_strings.grdp
