@@ -5,15 +5,23 @@
 #include <string>
 #include <string_view>
 
+#include "base/files/file_path.h"
 #include "base/test/run_until.h"
 #include "base/time/time.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/webui_url_constants.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/dashboard/dashboard_prefs.h"
 #include "components/prefs/pref_service.h"
+#include "components/storage_monitor/storage_info.h"
+#include "components/storage_monitor/storage_monitor.h"
+#include "components/storage_monitor/test_storage_monitor.h"
 #include "components/strings/grit/components_strings.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/storage_partition.h"
@@ -489,6 +497,90 @@ IN_PROC_BROWSER_TEST_F(DashboardBrowserTest, SavedWeatherCardSurvivesRestart) {
       })
   )js"));
 }
+
+#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+// The storage card marks the disk that holds the window's profile folder, in
+// every kind of window (Sprint 012, TP-8). The C++ unit test of the page
+// handler is handed a folder; this test proves which folder each kind of window
+// hands over: a regular window its own, an incognito window its parent's, a
+// guest window the guest folder.
+//
+// Browser tests replace the disk lister with a stand-in that starts empty and
+// makes a disk's id from a folder's own path (TestStorageMonitor). So the test
+// adds two disks whose ids are the ones the stand-in makes for the two folders:
+// a wrong folder marks the other disk, or none.
+namespace {
+
+// Adds a disk to the stand-in lister: the disk the stand-in reports for
+// `folder`, located at that folder.
+void AttachDiskFor(const base::FilePath& folder) {
+  storage_monitor::StorageInfo info(
+      storage_monitor::StorageInfo::MakeDeviceId(
+          storage_monitor::StorageInfo::FIXED_MASS_STORAGE,
+          folder.AsUTF8Unsafe()),
+      folder.value(), std::u16string(), std::u16string(), std::u16string(), 0);
+  // The stand-in lister of every browser test (InProcessBrowserTest installs
+  // it), whose receiver is public.
+  static_cast<storage_monitor::TestStorageMonitor*>(
+      storage_monitor::StorageMonitor::GetInstance())
+      ->receiver()
+      ->ProcessAttach(info);
+}
+
+// Opens the This device page in `window`, waits for the storage card's rows,
+// and returns "<rows>|<marked location>|<marked rows>".
+std::string MarkedDisk(BrowserWindowInterface* window) {
+  if (!ui_test_utils::NavigateToURL(window,
+                                    GURL("chrome://dashboard/this-device"))) {
+    return "navigation failed";
+  }
+  return content::EvalJs(window->GetTabStripModel()->GetActiveWebContents(),
+                         R"js(
+      new Promise(resolve => {
+        const check = () => {
+          const card = document.querySelector('dashboard-app')
+              ?.shadowRoot?.querySelector('this-device-section')
+              ?.shadowRoot?.querySelector('disk-card');
+          const rows = card?.shadowRoot?.querySelectorAll('.row') ?? [];
+          if (rows.length) {
+            const marked = [...rows].filter(r => r.hasAttribute('data-profile'));
+            resolve(`${rows.length}|${marked[0]?.dataset.location ?? ''}|` +
+                    `${marked.length}`);
+          } else {
+            setTimeout(check, 50);
+          }
+        };
+        check();
+      })
+  )js")
+      .ExtractString();
+}
+
+}  // namespace
+
+IN_PROC_BROWSER_TEST_F(
+    DashboardBrowserTest,
+    GetDisksMarksTheRightDiskInRegularIncognitoAndGuestWindows) {
+  const base::FilePath regular_folder = browser()->GetProfile()->GetPath();
+  const base::FilePath guest_folder =
+      g_browser_process->profile_manager()->GetGuestProfilePath();
+  ASSERT_NE(regular_folder, guest_folder);
+  AttachDiskFor(regular_folder);
+  AttachDiskFor(guest_folder);
+
+  const std::string regular_marked =
+      "2|" + regular_folder.AsUTF8Unsafe() + "|1";
+  const std::string guest_marked = "2|" + guest_folder.AsUTF8Unsafe() + "|1";
+
+  // A regular window: its own folder.
+  EXPECT_EQ(regular_marked, MarkedDisk(browser()));
+  // An incognito window: its parent's folder.
+  EXPECT_EQ(regular_marked,
+            MarkedDisk(CreateIncognitoBrowser(browser()->GetProfile())));
+  // A guest window: the guest folder.
+  EXPECT_EQ(guest_marked, MarkedDisk(CreateGuestBrowser()));
+}
+#endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
 
 #undef POLL_UNTIL
 #undef POLL_UNTIL_CARD
