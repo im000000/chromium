@@ -123,15 +123,17 @@ export class ThisDeviceSectionElement extends I18nMixinLit
       }
 
       /* The width of every card (F23, changed 2026-12-13 on the user's word):
-         350 px, and it does not grow with the window; the space to the right
-         stays empty. To let the cards share that space later, set
-         --dash-card-max to 1fr: nothing else changes. */
-      /* The height of every card (F21): the common height, 216 px. It holds
-         the disk card with one disk, its column names and its key (205 px),
-         and the system card on two lines (206 px), with room for taller fonts
-         on Windows and Linux; a multiple of 8. It may go up later when a new
-         card needs more room, then for all cards. A card spans the whole
-         common heights its content needs, as packCards() decides. */
+         350 px. It does not grow with the window; the space to the right
+         stays empty. It does not shrink either: a page narrower than one card
+         cuts the card off, and nothing scrolls sideways (the user, 2026-12-13:
+         if that is ever handled, the whole dashboard scrolls, not each card).
+         To let the cards share the space later, set --dash-card-max to 1fr:
+         nothing else changes. */
+      /* The height of every card (F21): the common height, 200 px, the disk
+         card with one disk, its title and its key (measured 2026-12-13). It
+         may go up later when a new card needs more room, then for all cards.
+         A card spans the whole common heights its content needs, as
+         packCards() decides. */
       /* Where each card goes (card_packing.ts, the user's rules 2026-12-13):
          the columns that fit, packed from the left; System in the top row;
          Storage on an edge; the columns balanced, none more than one height
@@ -141,22 +143,23 @@ export class ThisDeviceSectionElement extends I18nMixinLit
       .cards {
         --dash-card-w: 350px;
         --dash-card-max: var(--dash-card-w);
-        --dash-card-min-h: 216px;
+        --dash-card-min-h: 200px;
         flex: 1;
         min-height: 0;
+        overflow-x: hidden;
         overflow-y: auto;
         display: grid;
         grid-template-columns: repeat(
             var(--columns, 1),
-            minmax(min(var(--dash-card-w), 100%), var(--dash-card-max)));
+            minmax(var(--dash-card-w), var(--dash-card-max)));
         grid-auto-rows: var(--dash-card-min-h);
         align-content: start;
         gap: var(--dash-sys-space-4);
       }
       /* The individual card styles (.card, .card-h, .row, .soon-tag, .note)
-         moved to the cards' own files (system_info_card.ts, disk_card.ts). The .cards grid
-         above (the section owns the layout) and .hidden-note (a section state)
-         stay here. */
+         moved to the cards' own files (system_info_card.ts, disk_card.ts).
+         The .cards grid above (the section owns the layout) and .hidden-note
+         (a section state) stay here. */
       .hidden-note {
         border: 1px dashed var(--dash-sys-border-hairline);
         border-radius: var(--dash-sys-radius-card);

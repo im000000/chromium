@@ -124,6 +124,9 @@ export class DashboardAppElement extends I18nMixinLit
         background: var(--dash-sys-surface-page);
         color: var(--dash-sys-text-strong);
         font-family: var(--dash-sys-font-ui);
+        /* Chrome draws its own parts (scroll bars, form controls) in this
+           scheme; the dark skin below sets dark. */
+        color-scheme: light;
       }
 
       /* Dark skin — redefine ONLY the semantic tokens. The ⋯ menu's Dark mode
@@ -133,6 +136,7 @@ export class DashboardAppElement extends I18nMixinLit
              :host(:not([data-theme="light"])) { ...same... }
            } */
       :host([data-theme='dark']) {
+        color-scheme: dark;
         --dash-sys-surface-page: #0f1216;
         --dash-sys-surface-card: #171b21;
         --dash-sys-border-hairline: #242a32;

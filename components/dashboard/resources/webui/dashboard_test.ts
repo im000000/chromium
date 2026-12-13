@@ -1232,8 +1232,9 @@ suite('DashboardTest', function() {
   test('DiskCardColumnNamesAreButtonsWithTheirSortState', async function() {
     let card = await showDisks([HOME, USB]);
     const names = new Map([
-      ['location', '⟦D_COL_LOC⟧'], ['free', '⟦D_COL_FREE⟧'],
-      ['total', '⟦D_COL_TOTAL⟧']
+      ['location', '⟦D_COL_LOC⟧'],
+      ['free', '⟦D_COL_FREE⟧'],
+      ['total', '⟦D_COL_TOTAL⟧'],
     ]);
     for (const [column, name] of names) {
       const button = columnHeader(card, column).querySelector('button');
@@ -1506,8 +1507,8 @@ suite('DashboardTest', function() {
     const width = Math.min(350, cards.clientWidth);
     assertEquals(width, Math.round(system.width), 'system card width');
     assertEquals(width, Math.round(storage.width), 'storage card width');
-    // Every card one common height (216 px) at least: System exactly.
-    assertEquals(216, Math.round(system.height), 'system card height');
+    // Every card one common height (200 px) at least: System exactly.
+    assertEquals(200, Math.round(system.height), 'system card height');
     // Side by side when the page is wide enough, Storage on the right and the
     // gap between them; otherwise one column, System first and the gap above.
     if (Math.round(storage.top) === Math.round(system.top)) {
@@ -1515,9 +1516,9 @@ suite('DashboardTest', function() {
     } else {
       assertEquals(16, Math.round(storage.top - system.bottom));
     }
-    // The storage card is a whole number of common heights: n * 216 + (n - 1)
+    // The storage card is a whole number of common heights: n * 200 + (n - 1)
     // * 16.
-    const n = (storage.height + 16) / (216 + 16);
+    const n = (storage.height + 16) / (200 + 16);
     assertEquals(
         Math.round(n), Number(n.toFixed(2)), `height ${storage.height}`);
   });
@@ -1529,7 +1530,7 @@ suite('DashboardTest', function() {
     const card = await showDisks([HOME]);
     const section = await sectionShadow();
     const storage = section.querySelector<HTMLElement>('disk-card')!;
-    assertEquals(216, Math.round(storage.getBoundingClientRect().height));
+    assertEquals(200, Math.round(storage.getBoundingClientRect().height));
     const rows = card.querySelector<HTMLElement>('.rows')!;
     assertTrue(
         rows.scrollHeight <= rows.clientHeight,
@@ -1552,29 +1553,6 @@ suite('DashboardTest', function() {
     assertEquals(Math.round(loc.left), Math.round(sizes.left));
   });
 
-  // SystemCardPutsValuesUnderLabelsWhenNarrow (test plan TP-29). One line at
-  // the card's width; label over value on a card under 300 px (a phone).
-  test('SystemCardPutsValuesUnderLabelsWhenNarrow', async function() {
-    await showDisks([HOME]);
-    const section = await sectionShadow();
-    const system = section.querySelector<HTMLElement>('system-info-card')!;
-    const where = () => {
-      const k =
-          system.shadowRoot!.querySelector('.row .k')!.getBoundingClientRect();
-      const v =
-          system.shadowRoot!.querySelector('.row .v')!.getBoundingClientRect();
-      return {k, v};
-    };
-    let {k, v} = where();
-    assertEquals(Math.round(k.top), Math.round(v.top), 'one line at 350 px');
-
-    system.style.width = '280px';
-    ({k, v} = where());
-    assertTrue(v.top >= k.bottom - 0.5, 'value under the label at 280 px');
-    assertEquals(Math.round(k.left), Math.round(v.left));
-    system.style.width = '';
-  });
-
   // Eight disks: more than one height above the system card.
   const EIGHT =
       Array.from({length: 8}, (_, i) => disk(`/media/disk${i}`, TIB, GIB));
@@ -1587,7 +1565,8 @@ suite('DashboardTest', function() {
   // DiskCardIsCutToOneHeightAboveSystemAndScrolls (test plan TP-35).
   test('DiskCardIsCutToOneHeightAboveSystemAndScrolls', async function() {
     const card = await showDisks(EIGHT);
-    // The card reports its height a frame after layout; the packing follows.
+    // The card reports its height when it renders; the section's new packing
+    // is drawn in the frames that follow.
     await nextFrame();
     await nextFrame();
     const section = await sectionShadow();
@@ -1598,7 +1577,7 @@ suite('DashboardTest', function() {
         Math.round(system.top), Math.round(storage.top),
         'the test window has room for two columns');
     // Two common heights: one above System.
-    assertEquals(2 * 216 + 16, Math.round(storage.height));
+    assertEquals(2 * 200 + 16, Math.round(storage.height));
     const rows = card.querySelector<HTMLElement>('.rows')!;
     assertTrue(
         rows.scrollHeight > rows.clientHeight,
@@ -1625,5 +1604,87 @@ suite('DashboardTest', function() {
     assertTrue(cards.scrollTop > 0, 'the cards area scrolls');
     assertEquals(headTop, head.getBoundingClientRect().top, 'the head stays');
     host.style.height = '';
+  });
+
+  // A row's strip (shown on hover or focus) stays inside the list: showing it
+  // never gives the list, or the cards area, anything to scroll sideways, and
+  // never makes the list taller. Hover, not focus: a focus event needs the
+  // test window to have focus, which browser_tests does not promise.
+  test('DiskCardNeverScrollsSideways', async function() {
+    const card = await showDisks([HOME, USB]);
+    const section = await sectionShadow();
+    const cards = section.querySelector<HTMLElement>('.cards')!;
+    const rows = card.querySelector<HTMLElement>('.rows')!;
+    for (const row of diskRows(card)) {
+      const where = row.dataset['location'];
+      row.dispatchEvent(new MouseEvent('mouseenter'));
+      await microtasksFinished();
+      const strip = row.querySelector('.strip');
+      assertTrue(!!strip, `strip shown on ${where}`);
+      // Inside its row on every side, so it adds no width and no height
+      // (half a pixel allowed for rounding).
+      const s = strip!.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      assertTrue(
+          s.left >= r.left - 0.5 && s.right <= r.right + 0.5 &&
+              s.bottom <= r.bottom + 0.5,
+          `strip ${s.left}-${s.right}, ${s.bottom} in row ${r.left}-${
+              r.right}, ${r.bottom} on ${where}`);
+      assertEquals(rows.clientWidth, rows.scrollWidth, `list width, ${where}`);
+      assertEquals(
+          cards.clientWidth, cards.scrollWidth, `cards area width, ${where}`);
+      row.dispatchEvent(new MouseEvent('mouseleave'));
+      await microtasksFinished();
+    }
+  });
+
+  // Chrome draws scroll bars in the page's colour scheme: dark ones in the
+  // dark theme, light ones in the light theme.
+  test('DarkThemeGivesDarkScrollBars', async function() {
+    const card = await showDisks([HOME, USB]);
+    const rows = card.querySelector<HTMLElement>('.rows')!;
+    assertEquals('light', getComputedStyle(rows).colorScheme);
+
+    // The page's own control: open ⋯ Settings, flip the Dark mode switch,
+    // close the menu.
+    const toggleDarkMode = async () => {
+      const settings =
+          element.shadowRoot!.querySelector<HTMLButtonElement>('button.ov')!;
+      settings.click();
+      await microtasksFinished();
+      element.shadowRoot!
+          .querySelector<HTMLButtonElement>(
+              '.menu button[role="switch"]')!.click();
+      await microtasksFinished();
+      settings.click();
+      await microtasksFinished();
+    };
+    await toggleDarkMode();
+    assertEquals('dark', element.getAttribute('data-theme'));
+    assertEquals('dark', getComputedStyle(rows).colorScheme);
+
+    await toggleDarkMode();
+    assertEquals('light', element.getAttribute('data-theme'));
+    assertEquals('light', getComputedStyle(rows).colorScheme);
+  });
+
+  // The section is rebuilt when the user comes back from another section; the
+  // new storage card measures the same disks and gets the same height, with
+  // no hover or click.
+  test('DiskCardKeepsItsHeightAfterLeavingAndReturning', async function() {
+    await showDisks(EIGHT);
+    await nextFrame();
+    await nextFrame();
+    const height = async () => {
+      const card = (await sectionShadow()).querySelector('disk-card')!;
+      return Math.round(card.getBoundingClientRect().height);
+    };
+    // Two common heights on the first visit.
+    assertEquals(2 * 200 + 16, await height(), 'first visit');
+
+    await leaveAndReturn();
+    await nextFrame();
+    await nextFrame();
+    assertEquals(2 * 200 + 16, await height(), 'after leaving and returning');
   });
 });

@@ -15,7 +15,7 @@ import {assertDeepEquals, assertEquals, assertTrue} from 'chrome://webui-test/ch
 const SYSTEM: CardToPack = {
   id: 'system',
   heights: 1,
-  pin: 'top'
+  pin: 'top',
 };
 
 function storage(heights: number): CardToPack {

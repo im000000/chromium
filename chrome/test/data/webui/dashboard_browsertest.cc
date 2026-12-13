@@ -543,7 +543,8 @@ std::string MarkedDisk(BrowserWindowInterface* window) {
               ?.shadowRoot?.querySelector('disk-card');
           const rows = card?.shadowRoot?.querySelectorAll('.row') ?? [];
           if (rows.length) {
-            const marked = [...rows].filter(r => r.hasAttribute('data-profile'));
+            const marked =
+                [...rows].filter(r => r.hasAttribute('data-profile'));
             resolve(`${rows.length}|${marked[0]?.dataset.location ?? ''}|` +
                     `${marked.length}`);
           } else {

@@ -12,6 +12,7 @@
 // look.md.
 
 import {I18nMixinLit} from '//resources/cr_elements/i18n_mixin_lit.js';
+import {assertNotReachedCase} from '//resources/js/assert.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import {CrLitElement, css, html, nothing} from '//resources/lit/v3_0/lit.rollup.js';
 import type {CSSResultGroup, PropertyValues} from '//resources/lit/v3_0/lit.rollup.js';
@@ -144,7 +145,8 @@ export class DiskCardElement extends I18nMixinLit
         cursor: pointer;
       }
       #refresh:hover {
-        background: color-mix(in srgb, var(--dash-sys-text-dim) 12%, transparent);
+        background: color-mix(
+            in srgb, var(--dash-sys-text-dim) 12%, transparent);
       }
       #refresh:focus-visible {
         outline: 2px solid var(--dash-sys-accent);
@@ -218,24 +220,20 @@ export class DiskCardElement extends I18nMixinLit
         border-radius: 2px;
       }
 
-      /* A row: the location, the sizes, and the bar under them. */
+      /* A row: the location, the sizes, and the bar under them. The list
+         scrolls up and down only, never sideways (2026-12-13). */
       .rows {
         flex: 1 1 auto;
         min-height: 0;
-        overflow: auto;
+        overflow-x: hidden;
+        overflow-y: auto;
       }
+      /* No line between rows and no focus ring (the user, 2026-12-13): the
+         space sets the rows apart, and a focused row shows its strip. */
       .row {
         position: relative;
-        padding: 10px 0;
-        border-top: 1px solid var(--dash-sys-border-hairline);
+        padding: 6px 0;
         outline: none;
-      }
-      .row:first-child {
-        border-top: 0;
-      }
-      .row:focus-visible {
-        box-shadow: 0 0 0 2px var(--dash-sys-accent);
-        border-radius: 4px;
       }
       /* The location on one line, free and total on the next (the 350 px
          card, 2026-12-13). */
@@ -299,10 +297,12 @@ export class DiskCardElement extends I18nMixinLit
       }
 
       /* The strip: on hover or focus, over the row's bar, the disk alone at
-         full length. */
+         full length. It keeps to the row's own sides and bottom, so it fits
+         whatever room the OS's scroll bar takes and never makes the list
+         scroll. */
       .strip {
         position: absolute;
-        inset: auto -4px 4px;
+        inset: auto 0 0;
         height: 24px;
         padding: 3px;
         display: flex;
@@ -411,9 +411,6 @@ export class DiskCardElement extends I18nMixinLit
   protected accessor sortColumn_: DiskSortColumn = 'location';
   protected accessor sortAscending_: boolean = true;
 
-  // Watches the card and its rows, to tell the section how tall the card
-  // would be with every row in view (F21).
-  private resizeObserver_: ResizeObserver|null = null;
   // The height last told to the section; the same height is not told twice.
   private reportedPx_: number = -1;
 
@@ -422,34 +419,21 @@ export class DiskCardElement extends I18nMixinLit
     const saved = readDiskCardState();
     this.sortColumn_ = saved.diskSortColumn;
     this.sortAscending_ = saved.diskSortAscending;
-    // The report waits for the next frame: the section's answer resizes this
-    // card, and a resize inside the observer's own callback is a loop.
-    this.resizeObserver_ = new ResizeObserver(
-        () => requestAnimationFrame(() => this.reportHeight_()));
   }
 
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    this.resizeObserver_?.disconnect();
-    this.resizeObserver_ = null;
-  }
-
+  // Every render tells the section how tall the card is with every row in
+  // view (F21). The card is 350 px wide whatever the window, so only a render
+  // can change that height. A section rebuilt on the user's return gets a new
+  // card, which measures the same disks again: nothing is saved.
   override updated(changed: PropertyValues<this>): void {
     super.updated(changed);
-    // The rows' box is new after a change of state, so it is watched again.
-    if (this.resizeObserver_) {
-      this.resizeObserver_.disconnect();
-      this.resizeObserver_.observe(this);
-      const rowsIn = this.shadowRoot!.querySelector('.rows-in');
-      if (rowsIn) {
-        this.resizeObserver_.observe(rowsIn);
-      }
-    }
+    this.reportHeight_();
   }
 
   // The card's height with every row in view: its own height, less the rows'
-  // visible box, plus the rows' full height. The section turns it into a
-  // number of common heights.
+  // visible box, plus the rows' full height. It does not depend on the height
+  // the section gives the card, so the section's answer cannot change it. The
+  // section turns it into a number of common heights.
   private reportHeight_(): void {
     const rows = this.shadowRoot!.querySelector<HTMLElement>('.rows');
     const rowsIn = this.shadowRoot!.querySelector<HTMLElement>('.rows-in');
@@ -485,6 +469,8 @@ export class DiskCardElement extends I18nMixinLit
         return this.i18n('diskColumnFree');
       case 'total':
         return this.i18n('diskColumnTotal');
+      default:
+        assertNotReachedCase(column);
     }
   }
 
