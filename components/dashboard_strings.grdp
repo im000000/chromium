@@ -68,18 +68,6 @@
            desc="Label for the Chrome version row in the System card">
     Chrome version
   </message>
-  <message name="IDS_DASHBOARD_MORE_DEVICE_FACTS"
-           desc="Heading of the placeholder card for additional device facts">
-    More device facts
-  </message>
-  <message name="IDS_DASHBOARD_MORE_DEVICE_FACTS_NOTE"
-           desc="Explanatory note in the additional device facts placeholder card">
-    Cores, locale &amp; time zone as later tutorials expose them.
-  </message>
-  <message name="IDS_DASHBOARD_SOON_BADGE"
-           desc="Small badge on a placeholder card marking a feature that a later tutorial will add">
-    Later
-  </message>
   <message name="IDS_DASHBOARD_SYSTEM_INFO_HIDDEN_NOTE"
            desc="Note shown in place of the system cards when the user has hidden system info">
     System info is hidden. Flip the toggle above to bring it back — it lives on the page header, so it never disappears with the cards.
@@ -303,5 +291,86 @@
   <message name="IDS_DASHBOARD_WEATHER_SPOKEN_PROBLEM"
            desc="Never shown. Announced by screen readers when a weather card starts to show a problem. The third part is the card's own sentence about the problem, already translated.">
     <ph name="CITY">$1<ex>Chicago</ex></ph>, <ph name="SOURCE">$2<ex>National Weather Service</ex></ph>: <ph name="PROBLEM">$3<ex>Couldn't update. Showing earlier weather.</ex></ph>
+  </message>
+  <!-- The storage card (Sprint 12). -->
+  <message name="IDS_DASHBOARD_DISK_CARD_TITLE"
+           desc="The title of the card that lists the computer's disks, on the This device page.">
+    Storage
+  </message>
+  <message name="IDS_DASHBOARD_DISK_SCANNING"
+           desc="Shown on the storage card, next to a spinner, while the browser reads the list of disks for the first time.">
+    Scanning devices…
+  </message>
+  <message name="IDS_DASHBOARD_DISK_UNABLE_TO_LOAD"
+           desc="Shown on the storage card when the browser could not read the list of disks. Also the spoken name of the warning icon shown when a later read fails.">
+    Unable to load devices, please retry
+  </message>
+  <message name="IDS_DASHBOARD_DISK_NO_DEVICES"
+           desc="Shown on the storage card when the browser found no disks.">
+    No devices found
+  </message>
+  <message name="IDS_DASHBOARD_DISK_RETRY"
+           desc="A button on the storage card that reads the list of disks again after a read failed.">
+    Retry
+  </message>
+  <message name="IDS_DASHBOARD_DISK_REFRESH"
+           desc="Never shown. The spoken name of the icon button that reads the list of disks again.">
+    Refresh
+  </message>
+  <message name="IDS_DASHBOARD_DISK_UPDATING"
+           desc="Never shown. The spoken name of the small spinner on the storage card while the list of disks is read again and the wait has lasted more than a second.">
+    Updating
+  </message>
+  <message name="IDS_DASHBOARD_DISK_FREE_OF_TOTAL"
+           desc="On a row of the storage card: how much of a disk is free, out of its whole size. Both sizes are already written with their units.">
+    <ph name="FREE">$1<ex>300 GB</ex></ph> free of <ph name="TOTAL">$2<ex>400 GB</ex></ph>
+  </message>
+  <message name="IDS_DASHBOARD_DISK_UNKNOWN"
+           desc="On a row of the storage card, in place of the sizes, when the browser could not read the disk's sizes.">
+    unknown
+  </message>
+  <message name="IDS_DASHBOARD_DISK_NO_LIMIT"
+           desc="On a row of the storage card, in place of the sizes, when the disk reports no size limit.">
+    no limit
+  </message>
+  <message name="IDS_DASHBOARD_DISK_COLUMN_LOCATION"
+           desc="A column name on the storage card; clicking it sorts the disks by where they are mounted, such as /home or C:\.">
+    Location
+  </message>
+  <message name="IDS_DASHBOARD_DISK_COLUMN_FREE"
+           desc="A column name on the storage card; clicking it sorts the disks by their free space.">
+    Free
+  </message>
+  <message name="IDS_DASHBOARD_DISK_COLUMN_TOTAL"
+           desc="A column name on the storage card; clicking it sorts the disks by their whole size.">
+    Total
+  </message>
+  <message name="IDS_DASHBOARD_DISK_PART_USED"
+           desc="Shown over a disk's bar while the pointer is on its row: how much of the disk is used. The size is already written with its unit.">
+    <ph name="SIZE">$1<ex>1.5 TB</ex></ph> used
+  </message>
+  <message name="IDS_DASHBOARD_DISK_PART_FREE"
+           desc="Shown over a disk's bar while the pointer is on its row: how much of the disk is free. The size is already written with its unit.">
+    <ph name="SIZE">$1<ex>300 GB</ex></ph> free
+  </message>
+  <message name="IDS_DASHBOARD_DISK_KEY_USED"
+           desc="In the colour key at the bottom of the storage card, next to the colour of the used part of a bar.">
+    used
+  </message>
+  <message name="IDS_DASHBOARD_DISK_KEY_FREE"
+           desc="In the colour key at the bottom of the storage card, next to the colour of the free part of a bar.">
+    free
+  </message>
+  <message name="IDS_DASHBOARD_DISK_KEY_LARGEST"
+           desc="In the colour key at the bottom of the storage card, next to the thin line that runs on from a smaller disk's bar to the length of the largest disk's bar.">
+    up to the largest disk
+  </message>
+  <message name="IDS_DASHBOARD_DISK_KEY_BOLD"
+           desc="The word for bold type, drawn in bold, at the start of the key that says what a bold row on the storage card means.">
+    Bold
+  </message>
+  <message name="IDS_DASHBOARD_DISK_KEY_PROFILE"
+           desc="A key at the bottom of the storage card: the row in bold type is the disk that holds the user's browser profile. The first part is the word for bold, already translated and drawn in bold.">
+    <ph name="BOLD">$1<ex>Bold</ex></ph>: the device your profile is on
   </message>
 </grit-part>
